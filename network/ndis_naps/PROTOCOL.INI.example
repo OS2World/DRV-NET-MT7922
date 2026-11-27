@@ -1,0 +1,20 @@
+; (c) Sigurd Fastenrath - 2026
+; MT7922 R0.9.4.4 - Ausschnitt fuer \IBMCOM\PROTOCOL.INI (vorhandene Abschnitte behalten).
+; WICHTIG: keine Kommentare hinter Eintraegen oder Abschnittsnamen; ";" nur am Zeilenanfang.
+; Neu: Zeile "MT7922_nif = MT7922.nif" in [IBMLXCFG], "Bindings = MT7922_nif" in [TCPIP_nif]
+; (bei mehreren Karten mit Komma anhaengen) und der ganze Abschnitt [MT7922_nif].
+
+[PROT_MAN]
+   DRIVERNAME = PROTMAN$
+
+[IBMLXCFG]
+   TCPIP_nif = TCPIP.nif
+   MT7922_nif = MT7922.nif
+
+[TCPIP_nif]
+   DriverName = TCPIP$
+   Bindings = MT7922_nif
+
+[MT7922_nif]
+   DriverName = MT7922$
+   NETADDRESS = "001122334455"

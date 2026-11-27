@@ -1,0 +1,18 @@
+REM (c) Sigurd Fastenrath - 2026
+REM MT7922 R0.9.4.4 - CONFIG.SYS-Ausschnitt fuer den NDIS-Betrieb (opt-in)
+REM Die MT7922-Zeile muss NACH der PROTMAN-Zeile stehen; /NDIS schaltet das NDIS-Frontend ein.
+REM Ohne /NDIS verhaelt sich MT7922.SYS exakt wie bisher (nur MT7922FWLOAD-Steuerung).
+REM R0.9.5.0: /XWLAN zusaetzlich -> Treibername WRND32$ fuer den Wireless LAN Monitor (XWLAN).
+REM   DEVICE=C:\IBMCOM\MACS\MT7922.SYS /NDIS /XWLAN
+REM R0.9.12.0: /NDISEIGEN (Test) = eigener Empfangsweg (Abfrage + ReceiveChain), /NDISEIGEN:1 = nur Abfrage.
+REM   DEVICE=C:\IBMCOM\MACS\MT7922.SYS /NDIS /XWLAN /NDISEIGEN
+REM 1.0: WLAN beim Systemstart ohne Manager - nach der MT7922-Zeile (Pfad anpassen):
+REM   RUN=C:\MT7922\OS2\MT7922AUTO.EXE
+REM   Optionen: /NETZ:SSID /DHCP /EINMAL /WARTEN:s  (Details: HANDBUCH\HANDBUCH_DE.TXT, Kapitel 5)
+DEVICE=C:\IBMCOM\PROTOCOL\LANPDD.OS2
+DEVICE=C:\IBMCOM\PROTOCOL\LANVDD.OS2
+DEVICE=C:\IBMCOM\LANMSGDD.OS2 /I:C:\IBMCOM
+DEVICE=C:\IBMCOM\PROTMAN.OS2 /I:C:\IBMCOM
+DEVICE=C:\MT7922_R0940\MT7922.SYS /NDIS
+RUN=C:\IBMCOM\PROTOCOL\NETBIND.EXE
+RUN=C:\IBMCOM\LANMSGEX.EXE
