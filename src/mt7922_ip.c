@@ -1,4 +1,3 @@
-/* SPDX-License-Identifier: BSD-2-Clause */
 /* (c) Sigurd Fastenrath - 2026 */
 /* R0.9.3.0 minimal IPv4 test stack (DHCP, ARP, ICMP echo) for MT7922FWLOAD.
  * Pure C89, bounded, no allocation. Frame layout: Ethernet II (14) + IPv4

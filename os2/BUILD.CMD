@@ -1,17 +1,11 @@
-REM (c) Sigurd Fastenrath - 2026
-REM SPDX-License-Identifier: BSD-2-Clause
-REM MT7922 1.0 Test 3: interrupts (MSI) with the Linux WAKE_RX_PCIE path.
+REM MT7922 1.2 GA (Test 5: Linux WAKE_RX_PCIE path): interrupts (MSI) with the Linux WAKE_RX_PCIE path; test series: TESTALLES.CMD (one command runs all tests).
 REM MT7922 R0.9.6.2: RX back-pressure (no drops while TCP/IP is busy), up to 4 drain rounds per tick, 32 TX slots.
 REM MT7922 R0.9.6.1: opt-in RX filter and unicast priority, /SCHNELL, /TEMPO:s throughput measurement; see TEST0961.CMD.
 REM MT7922 R0.9.6.0: throughput (64-slot RX pool, bigger per-tick budgets), opt-in /AUTORATE, /CONNECT:* and WLANAUTO.CMD; see TEST0960.CMD.
-REM MT7922 R0.9.5.6: GenMAC version also as 2 bytes, NUL-padded SSID is a connect, refused XWLAN requests logged; see TEST0956.CMD.
-REM MT7922 R0.9.5.5: full monitor setup after a session, empty XWLAN sweeps keep the list; see TEST0955.CMD.
-REM MT7922 R0.9.5.4: no persistent XWLAN clock timer (it blocked every wait of the join), timer refusals counted; see TEST0954.CMD.
 REM MT7922 R0.9.5.3: join diagnostics (LAST_JOIN), ROC retry, short ring-4 records to the TX status path, control run; see TEST0953.CMD.
 REM MT7922 R0.9.5.2: robust RX ring, long-term operation (group rekey, AP loss), data object relief.
 REM MT7922 R0.9.2.0: station path step 1 - opt-in management TX on ring 0 (MT7922FWLOAD /TXPROBE:SSID), see TEST0920.CMD.
 REM MT7922 R0.9.1.4: CHIP_CONFIG KeepFullPwr layout fixed (firmware assert wsys_cfg_chip.c #2318 data_size 0x4670).
-REM MT7922 R0.9.1.3: firmware coredump detection/capture, event journal, SCANTEST.CMD series.
 REM MT7922 R0.9.1.2: Linux CNM monitor retune, optional EFUSE block read, q17 telemetry.
 REM MT7922 R0.9.1.1: R0.8.9.15 hardware baseline plus staged station, packet, NDIS ownership,
 REM worker, GenMAC OID, regulatory, power, recovery and 16:16/0:32 bridge contracts.
@@ -24,9 +18,9 @@ SET DDK=C:\MINIDDK
 SET DRV32KIT=C:\DRV32\KIT
 SET PATH=%WATCOM%\BINP;%WATCOM%\BINW;%DDK%\BASE\TOOLS;%DRV32KIT%;%PATH%
 SET BEGINLIBPATH=%WATCOM%\BINP\DLL;%BEGINLIBPATH%
-SET MT7922_BUILD_LOG=BUILD_V10T3.LOG
+SET MT7922_BUILD_LOG=BUILD_V12GA.LOG
 ECHO ============================================================ >"%MT7922_BUILD_LOG%"
-ECHO MT7922 1.0 Test 3 ArcaOS build log >>"%MT7922_BUILD_LOG%"
+ECHO MT7922 1.2 GA ArcaOS build log >>"%MT7922_BUILD_LOG%"
 ECHO Start directory: >>"%MT7922_BUILD_LOG%"
 CD >>"%MT7922_BUILD_LOG%"
 ECHO WATCOM=%WATCOM% >>"%MT7922_BUILD_LOG%"
@@ -83,16 +77,9 @@ ECHO R0.9.9.4: /IRQ registers an MSI (or INTx) handler; the timer stays as the s
 ECHO R0.9.6.2: frames wait in the hardware ring instead of being dropped when the receive FIFO is full.
 ECHO R0.9.6.1: /SCHNELL = rate adaptation + RX filter + unicast priority; /TEMPO:s measures throughput.
 ECHO R0.9.6.0: more RX buffers and per-tick budgets; /AUTORATE lets the firmware choose the data rate.
-ECHO R0.9.5.6: GenMAC version query with a 2-byte buffer is answered (2.00); a NUL-padded SSID connects.
-ECHO R0.9.5.5: after a station session the next scan sets the monitor up again; a sweep that hears nothing keeps the XWLAN list (rc -20).
-ECHO R0.9.5.4: XWLAN registers no timer of its own; the clock comes from the worker. G14 R0.9.5.3: with that timer every wait of the join returned at once.
 ECHO R0.9.5.3: the driver keeps the details of every join (auth, ROC grant, AP frames, records) for /GMCONNECT and /LINKSTAT.
-ECHO R0.9.5.3: ROC JOIN is requested once more without a grant; XWLAN joins repeat START once after an unanswered auth.
 ECHO R0.9.5.3: short ring-4 records (TX-free, TXS) go to the TX status path instead of being dropped.
-ECHO R0.9.5.2: unusable RX descriptors are skipped (the R0.9.5.1 receive stall), XWLAN scans with the proven 1-s dwell.
 ECHO R0.9.5.2: group key renewal (driver or wpa_supplicant), AP loss detection, OID statistics, scan workspace in host pages.
-ECHO R0.9.5.1: XWLAN connect - SET SSID joins in the driver, EAPOL for wpa_supplicant (OIDs 0C/0D/0E), ADD_KEY, real RSN IEs.
-ECHO R0.9.5.0: XWLAN stage 1 - GenMAC-compatible OID layer (IOCTL category 0x99; R0.9.9.4: device name MT7922$ also with /XWLAN).
 ECHO R0.9.4.0-R0.9.4.4: NDIS frontend, persistent link, timer service, ReceiveLookahead order; G14: DHCP lease and ping over OS/2 TCP/IP.
 ECHO R0.9.3.0/R0.9.3.1: G14 confirmed encrypted data path; data object below 64 KiB, checked by MT7922LXCHK.
 ECHO R0.9.2.0: opt-in TX ring 0 management frames (TXD+TXP), UNI DEV_INFO/BSS_INFO/ROC, TXS and TX-free capture; default scan unchanged.
@@ -101,7 +88,6 @@ ECHO and the firmware asserted. The payload is now the 328-byte Linux mt76_conna
 ECHO R0.9.1.3: the first R0.9.1.2 G14 run crashed the WLAN firmware after the channel-2 retune (1366 MCU_EVENT_COREDUMP 0xF0 events).
 ECHO R0.9.1.3 journals the first 16 unsolicited MCU events, aborts the sweep on the first coredump fragment, captures 16 KiB of the coredump
 ECHO (operation 11, FWLOAD writes MT7922_COREDUMP.BIN and prints its text) and sends no further MCU command to the crashed firmware.
-ECHO R0.9.1.3: SCANTEST.CMD runs five variants without reboot (NOREASSERT/NODOMAIN combinations, default, legacy CHSW). FWLOAD /YES skips the prompt.
 ECHO R0.9.1.2: /Q17TEST runs an RTS PROTECT_CTRL endurance test after the scan; /Q17REBASE enables an opt-in idle ring-17 reset. The q17 stall is NOT declared fixed.
 ECHO RX probe performs MAC_INIT_CTRL, RX path/channel, RX filter and UNI sniffer, then DMA_DONE/length/bus-address validation, buffer copy and ring recycle.
 ECHO MT7922_RX_FIRST_RAW.BIN contains hardware RXD followed by raw 802.11 bytes, not an Ethernet frame. No host IRQ or NDIS indication is claimed.
@@ -121,7 +107,7 @@ ECHO R0.9.1.1: monitor setup follows Linux context lifetime: RX_FILTER FIF, SNIF
 ECHO R0.9.1.1: after post-firmware errors and after a successful capture, FWLOAD issues DMA_STOP; WFDMA must be idle before WFSYS reset, ring clearing or DMA-pool release. If
 ECHO WFSYS reset fails, resources are retained fail-closed.
 ECHO Host regression simulates SNIFFER timeout, DMA_STOP, warm reinitialization and a synthetic 96-byte q5 receive. This is not G14 RF evidence.
-ECHO The primary user test uses the Android hotspot AndroidAPD947 (2.4 GHz, visible SSID, WPA2-Personal); 5-GHz APs are scanned as well.
+ECHO The primary user test uses the Android hotspot (example SSID) (2.4 GHz, visible SSID, WPA2-Personal); 5-GHz APs are scanned as well.
 ECHO German DFS channels 52..64 and 100..140 are receive-only in this diagnostic; no probe requests or data frames are transmitted.
 ECHO Linux DMA cache/mapping behavior is represented by DRV32 D32AllocMem physical checks plus WBINVD/MFENCE sync wrappers; this is not an IOMMU dma_map API equivalent.
 ECHO Continuous NDIS RX, probe-request scheduling, association, WPA2/WPA3 key installation and the ArcaOS network interface remain unimplemented. START_HW_SCAN remains a defined firmware command but is not used by operation 9.
@@ -142,7 +128,7 @@ ECHO R0.8.9.13: q16/q17 each use a persistent 4-KiB TX payload slot per descript
 ECHO R0.8.9.13 TX pool is 1,572,864 bytes and is verified page-by-page before Bus Master; q17 failure diagnostics now print descriptor index, payload slot, pool base and exact payload/descriptor bus addresses.
 ECHO Historical R0.8.9.13 tried a MAC timing failure-path restore. It is not used in R0.9.1.1; the successful R0.8.9.12 MAC timing path is preserved exactly because R0.8.9.13 regressed q5 RX on the G14.
 ECHO ------------------------------------------------------------ >>"%MT7922_BUILD_LOG%"
-ECHO Invoking WMAKE (1.0 Test 3; R0.9.0 build-log hotfix integrated)... >>"%MT7922_BUILD_LOG%"
+ECHO Invoking WMAKE (1.2 GA; R0.9.0 build-log hotfix integrated)... >>"%MT7922_BUILD_LOG%"
 ECHO. >>"%MT7922_BUILD_LOG%"
 WMAKE >>"%MT7922_BUILD_LOG%" 2>&1
 IF ERRORLEVEL 1 GOTO WMAKE_FAILED

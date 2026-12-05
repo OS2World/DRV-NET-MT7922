@@ -1,4 +1,3 @@
-/* SPDX-License-Identifier: BSD-2-Clause */
 /* (c) Sigurd Fastenrath - 2026 */
 /* MT7922 R0.5 user-mode hardware bring-up utility.
  * Commands 1-4 retain the diagnostic path. Commands 5/6 explicitly initialize

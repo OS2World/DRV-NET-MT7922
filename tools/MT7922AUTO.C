@@ -1,4 +1,3 @@
-/* SPDX-License-Identifier: BSD-2-Clause */
 /* MT7922AUTO.EXE - 1.0: WLAN beim Systemstart, ohne Fenster und ohne Skript.
  *
  * (c) Sigurd Fastenrath - 2026
@@ -10,16 +9,22 @@
  * MT7922WPA.CFG (Stufe TURBO, also auch WLAN 6) und uebergibt die Verbindung
  * an den Treiber. Danach prueft MT7922AUTO alle 30 s mit /LINKSTAT:
  *   Exitcode 0 = Verbindung steht       -> weiter pruefen
- *   Exitcode 4 = Router verloren        -> abbauen und neu verbinden
+ *   Exitcode 4 = Router verloren oder Empfang steht seit mehr als 10 s still
+ *                (Senden wird noch bestaetigt)      -> abbauen und neu verbinden
+ *                (wie Linux: Firmware neu laden, hier ueber LINKDOWN und /BOOT).
+ *                Laeuft der SF MT7922 WLAN Manager, baut zuerst er neu auf; MT7922AUTO
+ *                wartet dann bis zu 2 x 45 s und greift erst danach ein.
+ *                Hoechstens ein Neuaufbau je 60 s.
  *   Exitcode 3 = keine Verbindung (z. B. im Manager getrennt oder Funk aus)
  *                                       -> nichts tun, nur weiter beobachten
- * So stoert MT7922AUTO den SF WLAN Manager nicht: Wer im Manager trennt,
+ * So stoert MT7922AUTO den SF MT7922 WLAN Manager nicht: Wer im Manager trennt,
  * bleibt getrennt.
  *
  * Schalter:
  *   /NETZ:SSID   dieses Netz statt des staerksten bekannten
- *   /DHCP        nach jedem Verbinden DHCPSTRT -i lan0 -d 30 aufrufen
- *                (nur noetig, wenn lan0 in TCP/IP nicht schon auf DHCP steht)
+ *   /DHCP        nach jedem Verbinden DHCPSTRT -i lanN -d 30 aufrufen (lanN = Schnittstelle des MT7922 laut
+ *                PROTOCOL.INI, nicht fest lan0; Ueberschreiben: SET MT7922_LANIF=lan1)
+ *                (nur noetig, wenn die Schnittstelle in TCP/IP nicht schon auf DHCP steht)
  *   /EINMAL      nur einmal verbinden, nicht beobachten
  *   /WARTEN:s    vor dem ersten Verbinden s Sekunden warten (Standard 0)
  *
@@ -35,10 +40,14 @@
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
+#include "mt7922_lanif.h"     /* 1.2 GA: interface number from PROTOCOL.INI */
 
-#define AUTO_VERSION "1.0 Test 3"
+#define AUTO_VERSION "1.2 GA"
 #define AUTO_CHECK_S 30UL
 #define AUTO_RETRY_S 20UL
+
+#define AUTO_MIN_REBUILD_S 60UL
+#define AUTO_MANAGER_WAIT_S 45UL
 
 static char gNet[40] = "*";
 static int gDhcp = 0, gOnce = 0;
@@ -101,6 +110,15 @@ static int Run(const char *prog, const char *args)
     return (int)rc.codeResult;
 }
 
+/* 1.2 GA: the manager holds this named event semaphore while it runs (SFWSINGLE.H) */
+static int ManagerRuns(void)
+{
+    HEV hev = 0;
+    if (DosOpenEventSem((PSZ)"\\SEM32\\SFWIFIM\\RUNNING", &hev) != 0) return 0;
+    (void)DosCloseEventSem(hev);
+    return 1;
+}
+
 static int Loader(const char *args)
 {
     return Run("MT7922FWLOAD.EXE", args);
@@ -115,7 +133,15 @@ static void Dhcp(void)
         Log("DHCPSTRT.EXE nicht im PATH gefunden - DHCP uebersprungen.");
         return;
     }
-    rc = Run(full, "-i lan0 -d 30");
+    {
+        char lan[12], args[40];
+        ULONG boot = 3;
+        DosQuerySysInfo(QSV_BOOT_DRIVE, QSV_BOOT_DRIVE, &boot, sizeof(boot));
+        Mt7922LanName((char)('A' + (boot > 0 && boot < 27 ? boot : 3) - 1), lan, sizeof(lan));
+        sprintf(args, "-i %s -d 30", lan);
+        Log(args);
+        rc = Run(full, args);
+    }
     Log(rc == 0 ? "DHCP: Adresse bezogen." : "DHCP: keine Antwort (DHCPSTRT meldet einen Fehler).");
 }
 
@@ -140,7 +166,8 @@ static int Connect(void)
 
 int main(int argc, char **argv)
 {
-    int i, rc, up;
+    int i, rc, up, defer = 0;
+    time_t lastRebuild = 0;
     char msg[96];
     GoHome();
     for (i = 1; i < argc; ++i) {
@@ -173,10 +200,21 @@ int main(int argc, char **argv)
             continue;
         }
         rc = Loader("/LINKSTAT /WAIT:30 /NOLOG");
-        if (rc == 0) continue;
+        if (rc == 0) { defer = 0; continue; }
         if (rc == 4) {
-            Log("Router verloren - Verbindung wird neu aufgebaut.");
+            time_t now = time(0);
+            if (ManagerRuns() && defer < 2) {
+                ++defer;
+                Log("Router verloren oder Empfang steht still - der Manager laeuft und baut zuerst neu auf, AUTO wartet.");
+                DosSleep(AUTO_MANAGER_WAIT_S * 1000UL);
+                continue;
+            }
+            defer = 0;
+            if (lastRebuild != 0 && (unsigned long)(now - lastRebuild) < AUTO_MIN_REBUILD_S)
+                DosSleep((AUTO_MIN_REBUILD_S - (unsigned long)(now - lastRebuild)) * 1000UL);
+            Log("Router verloren oder Empfang steht still - Verbindung wird neu aufgebaut.");
             (void)Loader("/LINKDOWN /NOLOG");
+            lastRebuild = time(0);
             up = Connect();
         } else if (rc == 3) {
             /* disconnected on purpose (manager, Funk aus): just watch */

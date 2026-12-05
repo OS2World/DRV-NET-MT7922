@@ -1,4 +1,3 @@
-/* SPDX-License-Identifier: BSD-2-Clause */
 /* (c) Sigurd Fastenrath - 2026 */
 /* Minimal freestanding memset for the native 32-bit ArcaOS driver.
  * DRV32.lib and the selected DDK libraries do not provide this symbol.

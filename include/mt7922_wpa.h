@@ -1,4 +1,3 @@
-/* SPDX-License-Identifier: BSD-2-Clause */
 /*
  * MT7922 OS/2 - WPA2-Personal (RSN PSK, CCMP) supplicant primitives.
  * (c) Sigurd Fastenrath - 2026

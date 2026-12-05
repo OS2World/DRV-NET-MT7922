@@ -1,4 +1,3 @@
-/* SPDX-License-Identifier: BSD-2-Clause */
 /* (c) Sigurd Fastenrath - 2026 */
 #ifndef MT7922_IOCTL_H
 #define MT7922_IOCTL_H
@@ -836,8 +835,8 @@ typedef struct _MT7922_Q17_TELEMETRY {
  * Response payload: MT7922_TX_PROBE_RESULT (RX/TX diagnostics) +
  * MT7922_STA_RESULT + (EAPOL_RX: the EAPOL frame | otherwise records). */
 #define MT7922_FW_IOCTL_OP_STA                 13UL
-#define MT7922_FW_IOCTL_OP_XWLAN_READY         14UL  /* R0.9.5.0: payload = 6-byte MAC; empty = not ready */
-#define MT7922_FW_IOCTL_OP_XWLAN_WORK          15UL  /* R0.9.5.1: run one queued XWLAN job (scan/join) in the caller's thread; ulResult 0 idle, 1 scan, 2 join */
+#define MT7922_FW_IOCTL_OP_SCAN_ABORT          16UL  /* 1.0 Test 8: ends a running channel sweep after the current channel (ulResult 1 = a sweep was running); answered at once, no lock */
+#define MT7922_FW_IOCTL_OP_WORK                 15UL  /* 1.2 GA: group key worker of MT7922FWLOAD, called about every 100 ms; ulResult 0 idle, 3 one EAPOL frame handled */
 #define MT7922_STA_MAGIC                       0x51415453UL /* "STAQ" */
 #define MT7922_STA_RESULT_MAGIC                0x52415453UL /* "STAR" */
 #define MT7922_STA_OP_START                    1UL  /* auth + assoc */
@@ -854,13 +853,16 @@ typedef struct _MT7922_Q17_TELEMETRY {
 /* R0.9.4.0: keep the link after the caller exits; a driver timer service
  * (OS/2 tick, ~32 ms) drains the RX rings and TX-free events from then on. */
 #define MT7922_STA_OP_LINK_KEEP                11UL
-#define MT7922_STA_OP_LAST_JOIN                13UL  /* R0.9.5.3: result of the last START (XWLAN/GenMAC join included) */
+#define MT7922_STA_OP_LAST_JOIN                13UL  /* R0.9.5.3: result of the last START */
 #define MT7922_STA_OP_REKEY_KEYS               12UL  /* R0.9.5.2: key[0..31] = KCK|KEK, data[0..7] = replay counter (ulDataLength 8) */
 #define MT7922_STA_OP_TUNE                     14UL  /* R0.9.6.0: ulFlags = MT7922_STA_TUNE_* (held link) */
 #define MT7922_STA_TUNE_AUTORATE               0x00000001UL  /* unicast data: firmware rate adaptation */
 #define MT7922_STA_TUNE_RXFILTER               0x00000002UL  /* R0.9.6.1: drop frames TCP/IP cannot use */
 #define MT7922_STA_TUNE_UCPRIO                 0x00000004UL  /* R0.9.6.1: last RX places for unicast */
 #define MT7922_STA_TUNE_COHERENT               0x00000008UL  /* R0.9.9.7: x86 cache-coherent DMA (MFENCE, no WBINVD; PCIe No-Snoop off) */
+#define MT7922_STA_TUNE_IRQLINUX               0x00000020UL  /* 1.2 Test 1: interrupt mask like Linux (adds RX_DONE_WM2 bit 22 and TX_DONE band 0 bit 4) */
+#define MT7922_STA_TUNE_PINGSPIN               0x00000040UL  /* 1.2 Test 2: ICMP echo reply refused by TCP/IP in the interrupt: retry for up to 0.5 ms */
+#define MT7922_STA_TUNE_PINGSPIN2              0x00000080UL  /* 1.2 Test 2: same, up to 2 ms (with PINGSPIN or alone) */
 #define MT7922_STA_TUNE_FULLLOOK               0x00000010UL  /* R0.9.9.7: whole frame as NDIS lookahead (no TransferData needed) */
 /* 0x00000020: R0.9.10.0 /NACHMELDEN, removed in R0.9.11.0 (no effect on the G14) */
 #define MT7922_STA_OP_IRQ                      15UL  /* R0.9.7.0: ulFlags = MT7922_STA_IRQ_* */
@@ -886,7 +888,7 @@ typedef struct _MT7922_Q17_TELEMETRY {
    ALT = (FrameSize, BytesAvail) only for diagnosis. Not persistent. */
 #define MT7922_STA_FLAG_NDIS_LK_STANDARD       0x00000002UL
 #define MT7922_STA_FLAG_NDIS_LK_ALT            0x00000004UL
-#define MT7922_STA_FLAG_NO_WAIT                0x00000008UL  /* R0.9.5.1: EAPOL_TX without the 200 ms TX-status wait (XWLAN) */
+#define MT7922_STA_FLAG_NO_WAIT                0x00000008UL  /* R0.9.5.1: EAPOL_TX without the 200 ms TX-status wait */
 #define MT7922_STA_FLAG_HT                     0x00000010UL  /* R0.9.9.2: START - 802.11n HT20 (assoc IE from FWLOAD, STA_REC_HT) */
 #define MT7922_STA_FLAG_EXT_AUTH               0x00000020UL  /* R0.9.9.3: START stops after the ROC; Auth via OP_AUTH (SAE) */
 #define MT7922_STA_FLAG_SAE_H2E                0x00000080UL  /* R0.9.9.4: OP_ASSOC - SAE used hash-to-element (status only) */
@@ -1034,28 +1036,27 @@ typedef struct _MT7922_STA_RESULT {
     unsigned char snapRx[96];    /* first DHCP reply indicated */
     unsigned char snapBig[64];   /* first frame > 256 bytes indicated */
     MT7922_U32 ulNdisCompleteEarly; /* R0.9.4.4: IndicationComplete calls to re-enable indications */
-    /* R0.9.5.0: XWLAN / GenMAC interface (WRND32$, IOCTL category 0x99) */
-    MT7922_U32 ulXwState;        /* bit0 /XWLAN, bit1 XWLANINIT ready, bit2 link reported up */
-    MT7922_U32 ulXwLanNumber;    /* position in TCP/IP BINDINGS, 0xFFFFFFFF unknown */
-    MT7922_U32 ulXwGets, ulXwSets, ulXwUnsupported, ulXwLastUnsupported;
-    MT7922_U32 ulXwScans, ulXwScanErrors, ulXwLastScanRc;
-    MT7922_U32 ulXwIoctlOk, ulXwIoctlBad;
-    MT7922_U32 ulXwWantSsidRequests, ulXwAuthMode, ulXwEncryption;
-    MT7922_U32 ulXwTraceNext;
-    MT7922_U32 ulXwBssCount;     /* R0.9.5.1: networks in the list */
-    char xwWantSsid[32];         /* SSID requested by XWLAN (join follows in R0.9.5.1) */
-    MT7922_U32 xwTrace[16];      /* last 8 requests: OID, info (bit31 SET, bits16-23 status low byte, length) */
-    /* R0.9.5.1: connection through XWLAN / wpa_supplicant */
-    MT7922_U32 ulXwJoins, ulXwJoinErrors, ulXwLastJoinRc, ulXwLeaves;
-    MT7922_U32 ulXwEapolRx, ulXwEapolTx, ulXwEapolErrors;
-    MT7922_U32 ulXwKeysSet, ulXwKeyErrors;
-    MT7922_U32 ulXwLight;        /* answered without the lock while a scan ran */
-    MT7922_U32 ulXwScanSkipped;  /* scan requests inside the 30 s limit */
-    MT7922_U32 ulXwClock;        /* seconds since XWLAN_READY (approx.) */
-    MT7922_U32 ulXwWorkCalls;    /* operation 15 calls (worker alive) */
-    MT7922_U32 ulXwJobsDone;
-    MT7922_U32 ulXwJobPending;   /* 0 none, 1 scan, 2 join */
-    MT7922_U32 ulXwJoinRetries;  /* R0.9.5.3: START repeated once after AUTH without answer */
+    /* 1.2 GA: unused fields (formerly the XWLAN interface), kept so the layout stays 1316 bytes */
+    MT7922_U32 ulSpare01;  /* unused since 1.2 GA */
+    MT7922_U32 ulSpare02;  /* unused since 1.2 GA */
+    MT7922_U32 ulSpare03, ulSpare04, ulSpare05, ulSpare06;  /* unused since 1.2 GA */
+    MT7922_U32 ulSpare07, ulSpare08, ulSpare09;  /* unused since 1.2 GA */
+    MT7922_U32 ulSpare10, ulSpare11;  /* unused since 1.2 GA */
+    MT7922_U32 ulSpare12, ulSpare13, ulSpare14;  /* unused since 1.2 GA */
+    MT7922_U32 ulSpare15;  /* unused since 1.2 GA */
+    MT7922_U32 ulSpare16;  /* unused since 1.2 GA */
+    char spareSsid[32];  /* unused since 1.2 GA */
+    MT7922_U32 spareTrace[16];  /* unused since 1.2 GA */
+    MT7922_U32 ulSpare17, ulSpare18, ulSpare19, ulSpare20;  /* unused since 1.2 GA */
+    MT7922_U32 ulSpare21, ulSpare22, ulSpare23;  /* unused since 1.2 GA */
+    MT7922_U32 ulSpare24, ulSpare25;  /* unused since 1.2 GA */
+    MT7922_U32 ulSpare26;  /* unused since 1.2 GA */
+    MT7922_U32 ulSpare27;  /* unused since 1.2 GA */
+    MT7922_U32 ulSpare28;  /* unused since 1.2 GA */
+    MT7922_U32 ulSpare29;  /* unused since 1.2 GA */
+    MT7922_U32 ulSpare30;  /* unused since 1.2 GA */
+    MT7922_U32 ulSpare31;  /* unused since 1.2 GA */
+    MT7922_U32 ulSpare32;  /* unused since 1.2 GA */
     /* R0.9.5.2: receive ring problems, long-term operation, OID statistics */
     MT7922_U32 ulRxBadTotal, ulRxBadAddr, ulRxBadLength, ulRxBadIndex;
     MT7922_U32 ulRxBadFirst[4];          /* reason|tail<<8, ctrl, buffer, head */
@@ -1064,8 +1065,8 @@ typedef struct _MT7922_STA_RESULT {
     MT7922_U32 ulRekeyOk, ulRekeyErrors, ulRekeyLastRc;
     MT7922_U32 ulLinkLost;               /* 1 = AP no longer answers (ACK failures in a row) */
     MT7922_U32 ulLinkLostEvents, ulTxFailRun;
-    MT7922_U32 ulXwOidCount;
-    MT7922_U32 ulXwOid[22][3];           /* OID, GET<<16 | SET (16 bits each, saturating), last status (R0.9.7.0: 22 entries) */
+    MT7922_U32 ulSpare33;  /* unused since 1.2 GA */
+    MT7922_U32 ulSpareOid[22][3];  /* unused since 1.2 GA */
     MT7922_U32 ulRxFiltered;             /* R0.9.6.1: RXFILTER drops */
     MT7922_U32 ulRxDropGroupPrio;        /* group frames dropped to keep places for unicast */
     MT7922_U32 ulOwnIp;                  /* own IPv4 learned from TX (host order), 0 = unknown */
@@ -1084,15 +1085,15 @@ typedef struct _MT7922_STA_RESULT {
     MT7922_U32 ulTuneFlags;              /* R0.9.6.0: MT7922_STA_TUNE_* in effect */
     MT7922_U32 ulTxAutoRateFrames;       /* data frames sent with rate adaptation */
     MT7922_U32 ulNdisIndMaxTick;         /* most frames indicated in one timer tick */
-    MT7922_U32 ulXwFailCount;            /* R0.9.5.6: refused XWLAN requests (not counting ADAPTER_NOT_READY) */
-    MT7922_U32 ulXwFailOid;              /* last refused OID */
-    MT7922_U32 ulXwFailInfo;             /* bit31 SET, bits 0..15 request length, bits 16..23 low byte of status */
-    MT7922_U32 ulXwVersionShort;         /* GENMAC_VERSION answered with 2 bytes */
-    MT7922_U32 ulXwSsidRaw;              /* last SET SSID: SsidLength (bits 0..15), request length (bits 16..31) */
-    MT7922_U32 ulXwSsidFlags;            /* bit0 trailing NULs removed, bit1 treated as disconnect */
-    MT7922_U32 ulXwFailIo;               /* last refused request: parameter word 1 (bits 0..15), IOCTL data length (bits 16..31) */
-    MT7922_U32 ulXwFailParmLen;          /* ... IOCTL parameter length */
-    MT7922_U32 ulXwGetFullBuffer;        /* GETs where the IOCTL data buffer was larger than parameter word 1 */
+    MT7922_U32 ulSpare34;  /* unused since 1.2 GA */
+    MT7922_U32 ulSpare35;  /* unused since 1.2 GA */
+    MT7922_U32 ulSpare36;  /* unused since 1.2 GA */
+    MT7922_U32 ulSpare37;  /* unused since 1.2 GA */
+    MT7922_U32 ulSpare38;  /* unused since 1.2 GA */
+    MT7922_U32 ulSpare39;  /* unused since 1.2 GA */
+    MT7922_U32 ulSpare40;  /* unused since 1.2 GA */
+    MT7922_U32 ulSpare41;  /* unused since 1.2 GA */
+    MT7922_U32 ulSpare42;  /* unused since 1.2 GA */
     MT7922_U32 ulTimerArmFails;          /* R0.9.5.4: Dev32Help_TickCount refused (waits would not wait) */
     MT7922_U32 ulTimerArmFailsStart;     /* ... during the last START */
     MT7922_U32 ulTimerPersistent;        /* persistent timer registered: 1 link service */
@@ -1223,8 +1224,33 @@ typedef struct _MT7922_SPEED_INFO {
     MT7922_U32 ulRing5Cpu;       /* data RX ring CPU_IDX */
     MT7922_U32 ulRing5Dma;       /* data RX ring DMA_IDX */
     MT7922_U32 ulRing5Tail;      /* driver tail of the data RX ring */
+    /* 1.0 Test 7: state of the DMA engine when a receive stall was detected, and the recoveries */
+    MT7922_U32 ulStallIntSta;    /* HOST_INT_STA */
+    MT7922_U32 ulStallIntEna;    /* HOST_INT_ENA */
+    MT7922_U32 ulStallGlo;       /* WFDMA0 GLO_CFG */
+    MT7922_U32 ulStallRing3;     /* RX event ring: CPU_IDX | DMA_IDX << 16 */
+    MT7922_U32 ulStallRing4;     /* RX WA ring (TX-free events) */
+    MT7922_U32 ulStallRing5;     /* RX data ring */
+    MT7922_U32 ulStallLpctl;     /* CONN_ON_LPCTL (driver/firmware ownership) */
+    MT7922_U32 ulRecover;        /* bits 0-7 RX DMA off/on done, 8-15 whole DMA reset done, 16-23 failed, 24-31 last stage */
+    /* 1.0 Test 7: ICMP echo round trip seen by the driver (request sent -> reply received) */
+    MT7922_U32 ulPingCount;      /* echo replies matched to their request */
+    MT7922_U32 ulPingSum;        /* sum in 0.1 ms */
+    MT7922_U32 ulPingMax;        /* maximum in 0.1 ms */
+    MT7922_U32 ulPingOver;       /* replies that took 10 ms or more */
+    /* 1.2 Test 1: the same round trip up to the moment the reply is in the driver's receive queue
+     * (before NDIS): shows whether the time is spent below the driver or on the way to TCP/IP */
+    MT7922_U32 ulPingRingCount;
+    MT7922_U32 ulPingRingSum;    /* sum in 0.1 ms */
+    MT7922_U32 ulPingRingMax;    /* maximum in 0.1 ms */
+    MT7922_U32 ulPingRingOver;   /* 10 ms or more */
+    /* 1.2 Test 2: retry of a refused ICMP echo reply inside the interrupt */
+    MT7922_U32 ulPingSpinTry;    /* retries started */
+    MT7922_U32 ulPingSpinOk;     /* TCP/IP switched on again within the limit: delivered at once */
+    MT7922_U32 ulPingSpinFail;   /* limit reached, the frame waits for the 32-ms timer as before */
+    MT7922_U32 ulPingSpinSum;    /* waiting time of the successful retries in 10 microseconds */
 } MT7922_SPEED_INFO;
-typedef char MT7922_SPEED_INFO_must_be_384_bytes[(sizeof(MT7922_SPEED_INFO) == 384) ? 1 : -1];   /* 1.0 Test 3: was 320 */
+typedef char MT7922_SPEED_INFO_must_be_464_bytes[(sizeof(MT7922_SPEED_INFO) == 464) ? 1 : -1];   /* 1.2 Test 2: was 448 (1.2 Test 1), 432 before */
 
 typedef char MT7922_STA_REQUEST_must_be_1744_bytes[(sizeof(MT7922_STA_REQUEST) == 1744) ? 1 : -1];
 typedef char MT7922_STA_RESULT_must_be_1316_bytes[(sizeof(MT7922_STA_RESULT) == 1316) ? 1 : -1];
@@ -1298,7 +1324,7 @@ typedef char MT7922_EVENT_CAPTURE_HEADER_must_be_48_bytes[(sizeof(MT7922_EVENT_C
 typedef char MT7922_Q17_TELEMETRY_must_be_96_bytes[(sizeof(MT7922_Q17_TELEMETRY) == 96) ? 1 : -1];
 
 /* ---------------------------------------------------------------------------
- * R0.9.11.0: link snapshot for the status window (SFWLSTAT.EXE). Read without
+ * R0.9.11.0: link snapshot for the status window (SFWISTAT.EXE). Read without
  * the link lock: the values are a snapshot, never a passphrase or key.
  * ------------------------------------------------------------------------- */
 #define MT7922_LINK_INFO_MAGIC                 0x494B4E4CUL /* "LNKI" */
@@ -1346,7 +1372,7 @@ typedef char MT7922_LINK_INFO_must_be_144_bytes[(sizeof(MT7922_LINK_INFO) == 144
 
 /* R0.9.11.0: indication helper. OS/2 TCP/IP turns NDIS indications off after a
  * frame and on again later in its own context; nothing tells the driver when.
- * A helper thread (SFWLSTAT.EXE, "Schnellmeldung", opt-in) registers a shared
+ * A helper thread (SFWISTAT.EXE, "Schnellmeldung", opt-in) registers a shared
  * event semaphore. When frames are left waiting because indications were off,
  * the driver posts it; the thread then asks the driver at task time (KICK) to
  * service the rings and indicate again - instead of waiting up to 32 ms. */

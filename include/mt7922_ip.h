@@ -1,4 +1,3 @@
-/* SPDX-License-Identifier: BSD-2-Clause */
 /* (c) Sigurd Fastenrath - 2026 */
 /* R0.9.3.0 minimal IPv4 test stack for MT7922FWLOAD /DHCP: builds and parses
  * Ethernet II frames for DHCP (RFC 2131/2132), ARP (RFC 826) and ICMP echo

@@ -1,4 +1,3 @@
-/* SPDX-License-Identifier: BSD-2-Clause */
 /* (c) Sigurd Fastenrath - 2026 */
 /* MT7922 R0.9.4.0: /LINKUP keeps the link in the driver (timer service), /LINKSTAT, /LINKDOWN.
  * MT7922 R0.9.3.0: /DHCP encrypted data path test (DHCP, ARP, ICMP, ROC release).
@@ -11,7 +10,7 @@
  * R0.8.9.12 established the monitor-context lifecycle and per-descriptor TX pool;
  * uses MCU-WM TX q17, FW_SCATTER TX q16 and MCU-WA RX ring 4. Operation 8 batches
  * Beacon/Probe Response frames per dwell; operation 9 runs the complete channel plan.
- * The legacy RX_PROBE keeps raw one-frame capture. This is not an NDIS/GenMAC interface.
+ * The legacy RX_PROBE keeps raw one-frame capture. This is not an NDIS interface.
  */
 #define INCL_NOPMAPI
 #define INCL_DOSDEVIOCTL
@@ -34,6 +33,15 @@
 #include "mt7922_ip.h"
 #include "mt7922_sae.h"
 
+/* 1.0 Test 5: group key renewals (the AP renews the group key every few minutes) are only
+ * answered by the group key worker thread (driver operation 15). Without it the AP gets no
+ * reply to its group key message, retries 3 times and then drops the station (Test 4 long
+ * run: EAPOL after handshake=4, renewed=0, then DEAUTH). After every connection handed to
+ * the driver, MT7922FWLOAD therefore starts itself detached with /REKEYD. /NOREKEYD
+ * switches this off. */
+static int gNoRekeyD = 0;
+static void StartRekeyDaemon(void);
+
 /* R0.9.2.0 station path step 1 (opt-in): /TXPROBE:ssid [/TXINJECT] [/TXCH:n] [/TXCOUNT:n] */
 static char gOptTxSsid[33];
 static MT7922_U32 gOptTxSsidLen = 0UL;
@@ -54,6 +62,9 @@ static MT7922_U32 gTuneVal = 0UL;         /* ... and their new values */
 static MT7922_U32 gOptTempo = 0UL;        /* R0.9.6.1 /TEMPO:s throughput over s seconds */
 static int gOptIrqExtra = 0;              /* 1.0 Test 3: MT7922_STA_IRQ_NOWAKE/NORXWD/NOL1 */
 static int gOptIrq = -1;                  /* R0.9.7.0 /IRQ[:MSI|INTX|B|AUS]: STA op 15 flags, -1 = unchanged */
+static int gOptL1Keep = 0;               /* 1.2 Test 1 /L1:1: leave PCIe ASPM alone */
+static int gOptLinuxMask = 1;             /* 1.2 Test 1 /LINUXMASKE:0 turns the Linux interrupt mask off */
+static int gOptPingSpin = 1;              /* 1.2 GA /PINGSPIN:0 off, :1 0.5 ms (default), :2 2 ms */
 static int gOptPower = -1;                /* R0.9.8.0 /WACH[:0|1]: STA op 16, -1 = unchanged */
 static int gOptFwOnly = 0;                /* R0.9.9.2 /FWONLY: firmware + MAC only, WFDMA stays active (boot) */
 static int gOptHt = 0;                    /* R0.9.9.2 /HT: 802.11n (R0.9.9.7: with WMM, 40 MHz when the AP uses it) */
@@ -86,15 +97,9 @@ static int gAutoScore = -1000;
 static int gOptLinkStat = 0;              /* R0.9.4.0 /LINKSTAT: status of a kept link */
 static MT7922_U32 gOptNdisLk = 0UL;       /* R0.9.4.3 /NDISLK:TAUSCH|NORMAL (with /LINKSTAT) */
 static int gOptLinkDown = 0;              /* R0.9.4.0 /LINKDOWN: tear a kept link down */
+static int gOptScanAbort = 0;             /* 1.0 Test 8 /SCANABORT: end a channel sweep that another FWLOAD is running */
 static MT7922_U32 gOptWaitSeconds = 0UL;  /* R0.9.4.0 /WAIT:s before /LINKSTAT */
 static int gLinkKept = 0;
-static int gOptXwlanInit = 0;             /* R0.9.5.2 /XWLANINIT: firmware + MAC + scan, stay ready for XWLAN */
-static int gOptGmTest = 0;                /* R0.9.5.2 /GMTEST: GenMAC OIDs over category 0x99 (without XWLAN) */
-static int gXwlanKept = 0;
-static int gOptGmConnect = 0;             /* R0.9.5.2 /GMCONNECT:SSID: connect through the GenMAC interface */
-static int gOptGmDisconnect = 0;          /* R0.9.5.2 /GMDISCONNECT */
-static char gOptGmSsid[33];
-static MT7922_U32 gOptGmSsidLen = 0UL;
 static unsigned char gOwnMac[6];
 static int gOwnMacValid = 0;
 static MT7922_RX_BEACON_INFO gTxTarget;
@@ -170,7 +175,7 @@ static void LogStart(void)
     }
 
     fprintf(gLogFile, "============================================================\n");
-    fprintf(gLogFile, "MT7922FWLOAD 1.0 Test 3 - WPA2/WPA3-Verbindung, Datenpfad, Verbindungsuebergabe (/LINKUP)\n");
+    fprintf(gLogFile, "MT7922FWLOAD 1.2 GA - WPA2/WPA3-Verbindung, Datenpfad, Verbindungsuebergabe (/LINKUP)\n");
     now = time(0);
     local = localtime(&now);
     if (local != 0) {
@@ -204,21 +209,13 @@ static int FinishProgram(int result)
 #define printf LogPrintf
 
 #define MT7922_DEVICE_NAME "MT7922$ "
-#define MT7922_DEVICE_NAME_XWLAN "WRND32$ "   /* R0.9.5.2-R0.9.9.3: MT7922.SYS /XWLAN (old drivers) */
 #define OPEN_MODE (OPEN_FLAGS_FAIL_ON_ERROR | OPEN_SHARE_DENYNONE | OPEN_ACCESS_READWRITE)
 
-/* R0.9.9.4: the driver is MT7922$ again; WRND32$ only for older builds with /XWLAN. */
 static APIRET OpenDriver(HFILE *phfile)
 {
     ULONG action = 0;
-    APIRET rc = DosOpen((PSZ)MT7922_DEVICE_NAME, phfile, &action, 0UL,
-                        FILE_NORMAL, OPEN_ACTION_OPEN_IF_EXISTS, OPEN_MODE, 0);
-    if (rc != 0) {
-        rc = DosOpen((PSZ)MT7922_DEVICE_NAME_XWLAN, phfile, &action, 0UL,
-                     FILE_NORMAL, OPEN_ACTION_OPEN_IF_EXISTS, OPEN_MODE, 0);
-        if (rc == 0) printf("Treiber als WRND32$ geoeffnet (aeltere MT7922.SYS mit /XWLAN).\n");
-    }
-    return rc;
+    return DosOpen((PSZ)MT7922_DEVICE_NAME, phfile, &action, 0UL,
+                   FILE_NORMAL, OPEN_ACTION_OPEN_IF_EXISTS, OPEN_MODE, 0);
 }
 
 static MT7922_FW_U8 *ReadFile(const char *path, MT7922_FW_U32 *length)
@@ -2310,7 +2307,7 @@ static int StaCall(HFILE hfile, MT7922_U32 subOp, const char *what)
     return StaCallEx(hfile, subOp, what, 0);
 }
 
-/* R0.9.5.3: details of the driver's last START (also XWLAN / GenMAC joins). */
+/* R0.9.5.3: details of the driver's last START. */
 static void PrintLastJoin(HFILE hfile)
 {
     static MT7922_STA_RESULT saveRes;
@@ -2735,7 +2732,6 @@ static void DumpSnap(const char *label, const char *what, const unsigned char *d
     printf("\n");
 }
 
-/* R0.9.5.2: XWLAN / GenMAC state from STATUS */
 /* R0.9.9.7: speed state of the held link (STA op SPEED); gStaRes is kept. */
 static void FetchSpeed(HFILE hfile)
 {
@@ -2880,6 +2876,38 @@ static void PrintSpeed(const char *label)
             if (l1 & 0x80000000UL)
                 printf(" Link Control vorher=%04lX nachher=%04lX", l1 & 0xFFFFUL, (l1 >> 16) & 0x7FFFUL);
             printf("\n");
+            {   /* 1.2 Test 1: ping up to the receive queue (below NDIS) */
+                unsigned long qn = (unsigned long)gSpeedInfo.ulPingRingCount;
+                unsigned long qa = qn ? (unsigned long)gSpeedInfo.ulPingRingSum / qn : 0UL;
+                printf("  %s: Ping bis Empfangswarteschlange (vor NDIS): %lu Antworten, Mittel %lu,%lu ms, Hoechstwert %lu,%lu ms, ab 10 ms: %lu\n",
+                       label, qn, qa / 10UL, qa % 10UL, (unsigned long)gSpeedInfo.ulPingRingMax / 10UL,
+                       (unsigned long)gSpeedInfo.ulPingRingMax % 10UL, (unsigned long)gSpeedInfo.ulPingRingOver);
+            }
+            {   /* 1.2 Test 2: retry of a refused echo reply inside the interrupt */
+                unsigned long sn = (unsigned long)gSpeedInfo.ulPingSpinOk;
+                unsigned long sa = sn ? (unsigned long)gSpeedInfo.ulPingSpinSum / sn : 0UL;   /* 10 microseconds */
+                printf("  %s: Ping-Wiederholung in der Unterbrechung: Versuche=%lu erfolgreich=%lu (Mittel %lu us) Grenze erreicht=%lu | Tuning: %s\n",
+                       label, (unsigned long)gSpeedInfo.ulPingSpinTry, sn, sa * 10UL,
+                       (unsigned long)gSpeedInfo.ulPingSpinFail,
+                       (gStaRes.ulTuneFlags & MT7922_STA_TUNE_PINGSPIN2) ? "2 ms" :
+                       (gStaRes.ulTuneFlags & MT7922_STA_TUNE_PINGSPIN) ? "0,5 ms" : "aus");
+            }
+            {   /* 1.0 Test 7 */
+                unsigned long rc = (unsigned long)gSpeedInfo.ulRecover, pn = (unsigned long)gSpeedInfo.ulPingCount;
+                unsigned long pa = pn ? (unsigned long)gSpeedInfo.ulPingSum / pn : 0UL;
+                printf("  %s: Ping im Treiber (Anfrage gesendet bis Antwort empfangen): %lu Antworten, Mittel %lu,%lu ms, Hoechstwert %lu,%lu ms, ab 10 ms: %lu\n",
+                       label, pn, pa / 10UL, pa % 10UL, (unsigned long)gSpeedInfo.ulPingMax / 10UL,
+                       (unsigned long)gSpeedInfo.ulPingMax % 10UL, (unsigned long)gSpeedInfo.ulPingOver);
+                printf("  %s: Wiederherstellung: Empfangs-DMA aus/ein=%lu ganzer DMA-Reset (Linux-Reihenfolge)=%lu fehlgeschlagen=%lu letzte Stufe=%lu\n",
+                       label, rc & 0xFFUL, (rc >> 8) & 0xFFUL, (rc >> 16) & 0xFFUL, (rc >> 24) & 0xFFUL);
+                if (gSpeedInfo.ulStallIntSta != 0UL || gSpeedInfo.ulStallGlo != 0UL)
+                    printf("  %s: Stillstand-Schnappschuss: INT_STA=%08lX INT_ENA=%08lX GLO_CFG=%08lX LPCTL=%08lX | Ring Ereignis CPU=%lu DMA=%lu, WA CPU=%lu DMA=%lu, Daten CPU=%lu DMA=%lu\n",
+                           label, (unsigned long)gSpeedInfo.ulStallIntSta, (unsigned long)gSpeedInfo.ulStallIntEna,
+                           (unsigned long)gSpeedInfo.ulStallGlo, (unsigned long)gSpeedInfo.ulStallLpctl,
+                           (unsigned long)(gSpeedInfo.ulStallRing3 & 0xFFFFUL), (unsigned long)(gSpeedInfo.ulStallRing3 >> 16),
+                           (unsigned long)(gSpeedInfo.ulStallRing4 & 0xFFFFUL), (unsigned long)(gSpeedInfo.ulStallRing4 >> 16),
+                           (unsigned long)(gSpeedInfo.ulStallRing5 & 0xFFFFUL), (unsigned long)(gSpeedInfo.ulStallRing5 >> 16));
+            }
         }
     }
     /* R0.9.12.0: own NDIS receive path (/NDISEIGEN) */
@@ -2901,27 +2929,8 @@ static void PrintSpeed(const char *label)
     }
 }
 
-static void PrintXwlanCounters(const char *label)
+static void PrintLongTermCounters(const char *label)
 {
-    MT7922_U32 i;
-    char ss[33];
-    printf("  %s: XWLAN: /XWLAN=%s bereit=%s assoziiert=%s Link=%s Scan=%s lan%ld | GET=%lu SET=%lu nicht unterstuetzt=%lu (letzte OID 0x%08lX) | Scans=%lu Fehler=%lu (rc %ld) | IOCTL ok=%lu fehlerhaft=%lu\n",
-           label, (gStaRes.ulXwState & 1UL) ? "ja" : "nein", (gStaRes.ulXwState & 2UL) ? "ja" : "nein",
-           (gStaRes.ulXwState & 8UL) ? "ja" : "nein", (gStaRes.ulXwState & 4UL) ? "oben" : "unten",
-           (gStaRes.ulXwState & 16UL) ? "laeuft" : "-",
-           (gStaRes.ulXwLanNumber == 0xFFFFFFFFUL) ? -1L : (long)gStaRes.ulXwLanNumber,
-           (unsigned long)gStaRes.ulXwGets, (unsigned long)gStaRes.ulXwSets,
-           (unsigned long)gStaRes.ulXwUnsupported, (unsigned long)gStaRes.ulXwLastUnsupported,
-           (unsigned long)gStaRes.ulXwScans, (unsigned long)gStaRes.ulXwScanErrors,
-           (long)gStaRes.ulXwLastScanRc,
-           (unsigned long)gStaRes.ulXwIoctlOk, (unsigned long)gStaRes.ulXwIoctlBad);
-    printf("  %s: XWLAN-Verbindung: Netze=%lu Verbinden=%lu Fehler=%lu (rc %ld) Wiederholungen=%lu Trennen=%lu | EAPOL an Supplicant=%lu vom Supplicant=%lu Fehler=%lu | Schluessel=%lu Fehler=%lu | Scan uebersprungen=%lu ohne Sperre beantwortet=%lu Uhr=%lus\n",
-           label, (unsigned long)gStaRes.ulXwBssCount, (unsigned long)gStaRes.ulXwJoins,
-           (unsigned long)gStaRes.ulXwJoinErrors, (long)gStaRes.ulXwLastJoinRc,
-           (unsigned long)gStaRes.ulXwJoinRetries, (unsigned long)gStaRes.ulXwLeaves,
-           (unsigned long)gStaRes.ulXwEapolRx, (unsigned long)gStaRes.ulXwEapolTx, (unsigned long)gStaRes.ulXwEapolErrors,
-           (unsigned long)gStaRes.ulXwKeysSet, (unsigned long)gStaRes.ulXwKeyErrors,
-           (unsigned long)gStaRes.ulXwScanSkipped, (unsigned long)gStaRes.ulXwLight, (unsigned long)gStaRes.ulXwClock);
     printf("  %s: Langzeit: Verbindung %lus | AP verloren=%s (Ereignisse %lu, unbeantwortete TX in Folge %lu) | Gruppenschluessel: im Treiber=%s erneuert=%lu Fehler=%lu (rc %ld), EAPOL nach Handshake=%lu\n",
            label, (gStaRes.ulSessionActive || gStaRes.ulPersistent) ?          /* R0.9.9.9: 0 after STOP */
                (unsigned long)(gStaRes.ulServiceTicks * 32UL / 1000UL) : 0UL,
@@ -2970,48 +2979,9 @@ static void PrintXwlanCounters(const char *label)
                (unsigned long)gStaRes.ulRxBadFirst[1], (unsigned long)gStaRes.ulRxBadFirst[2],
                (unsigned long)gStaRes.ulRxBadFirst[3]);
     printf("\n");
-    if (gStaRes.ulXwOidCount != 0UL) {
-        printf("  %s: XWLAN-Anfragen (OID GET/SET letzter Status):", label);
-        for (i = 0UL; i < gStaRes.ulXwOidCount && i < 22UL; ++i)
-            printf("%s %08lX %lu/%lu %08lX", (i % 4UL) == 0UL ? "\n   " : ";",
-                   (unsigned long)gStaRes.ulXwOid[i][0], (unsigned long)(gStaRes.ulXwOid[i][1] >> 16),
-                   (unsigned long)(gStaRes.ulXwOid[i][1] & 0xFFFFUL), (unsigned long)gStaRes.ulXwOid[i][2]);
-        printf("\n");
-    }
-    if (gStaRes.ulXwWantSsidRequests != 0UL) {
-        for (i = 0UL; i < 32UL; ++i) ss[i] = (gStaRes.xwWantSsid[i] >= 0x20 && gStaRes.xwWantSsid[i] < 0x7F) ? gStaRes.xwWantSsid[i] : 0;
-        ss[32] = 0;
-        printf("  %s: XWLAN-Verbindungswunsch: SSID \"%s\" (%lu Anfragen), Auth %lu, Verschluesselung %lu\n",
-               label, ss, (unsigned long)gStaRes.ulXwWantSsidRequests,
-               (unsigned long)gStaRes.ulXwAuthMode, (unsigned long)gStaRes.ulXwEncryption);
-        printf("  %s: letzte SET SSID: SsidLength=%lu Anfragelaenge=%lu%s%s\n", label,
-               (unsigned long)(gStaRes.ulXwSsidRaw & 0xFFFFUL), (unsigned long)(gStaRes.ulXwSsidRaw >> 16),
-               (gStaRes.ulXwSsidFlags & 1UL) ? " | Fuell-Nullbytes entfernt" : "",
-               (gStaRes.ulXwSsidFlags & 2UL) ? " | als TRENNEN behandelt" : " | als VERBINDEN behandelt");
-    }
-    printf("  %s: abgelehnte XWLAN-Anfragen: %lu", label, (unsigned long)gStaRes.ulXwFailCount);
-    if (gStaRes.ulXwFailCount != 0UL)
-        printf(", zuletzt OID %08lX %s Status-Byte %02lX Laenge %lu", (unsigned long)gStaRes.ulXwFailOid,
-               (gStaRes.ulXwFailInfo & 0x80000000UL) ? "SET" : "GET",
-               (unsigned long)((gStaRes.ulXwFailInfo >> 16) & 0xFFUL), (unsigned long)(gStaRes.ulXwFailInfo & 0xFFFFUL));
-    if (gStaRes.ulXwFailCount != 0UL)
-        printf(" (Parameterwort1=%lu Datenpuffer=%lu Parameterlaenge=%lu)", (unsigned long)(gStaRes.ulXwFailIo & 0xFFFFUL),
-               (unsigned long)(gStaRes.ulXwFailIo >> 16), (unsigned long)gStaRes.ulXwFailParmLen);
-    printf(" | GET mit groesserem Datenpuffer: %lu", (unsigned long)gStaRes.ulXwGetFullBuffer);
-    printf(" | GenMAC-Version mit 2 Byte beantwortet: %lu\n", (unsigned long)gStaRes.ulXwVersionShort);
-    if (gStaRes.ulXwTraceNext != 0UL) {
-        printf("  %s: XWLAN letzte Anfragen (OID Art Status Laenge):", label);
-        for (i = 0UL; i < 8UL; ++i) {
-            MT7922_U32 oid = gStaRes.xwTrace[i * 2UL], info = gStaRes.xwTrace[i * 2UL + 1UL];
-            if (oid == 0UL && info == 0UL) continue;
-            printf(" %08lX %s %02lX %lu;", (unsigned long)oid, (info & 0x80000000UL) ? "SET" : "GET",
-                   (unsigned long)((info >> 16) & 0xFFUL), (unsigned long)(info & 0xFFFFUL));
-        }
-        printf("\n");
-    }
 }
 
-/* R0.9.9.8: one machine-readable line for the SF WLAN Manager (graphical pages).
+/* R0.9.9.8: one machine-readable line for the SF MT7922 WLAN Manager (graphical pages).
  * Key=value pairs, separated by blanks; never contains a passphrase or key. */
 /* 1.0 Test 2: send rate of the last data frame from its TXS word 0
  * (mt76 connac2: rate 15:0 = idx 5:0, mode 9:6, nss-1 12:10; bandwidth 30:29).
@@ -3156,7 +3126,7 @@ static void PrintLinkCounters(const char *label)
     if (gStaRes.ulNdisSnapFlags & 1UL) DumpSnap(label, "erste DHCP-Anfrage (TX)", gStaRes.snapTx, 96UL, gStaRes.ulSnapTxLen);
     if (gStaRes.ulNdisSnapFlags & 2UL) DumpSnap(label, "erste DHCP-Antwort (RX)", gStaRes.snapRx, 96UL, gStaRes.ulSnapRxLen);
     if (gStaRes.ulNdisSnapFlags & 4UL) DumpSnap(label, "erster Frame >256 Byte (RX)", gStaRes.snapBig, 64UL, gStaRes.ulSnapBigLen);
-    PrintXwlanCounters(label);
+    PrintLongTermCounters(label);
     PrintGuiLine(label);                           /* R0.9.9.8 */
 }
 
@@ -3792,6 +3762,16 @@ static int RunConnect(HFILE hfile)
                 gOptIrq = (int)(MT7922_STA_IRQ_ON | MT7922_STA_IRQ_INVERT);
                 gIrqQuick = 1;
             }
+            /* 1.2 Test 1: chip and PCIe link stay awake by default (Linux: PS off, disable_aspm; ping 11 -> 1 ms) */
+            if (gOptPower < 0) gOptPower = 1;
+            if (!gOptL1Keep && gOptIrq > 0) gOptIrqExtra |= (int)MT7922_STA_IRQ_NOL1;
+            if (gOptLinuxMask && (gTuneSet & MT7922_STA_TUNE_IRQLINUX) == 0UL) {
+                gTuneSet |= MT7922_STA_TUNE_IRQLINUX; gTuneVal |= MT7922_STA_TUNE_IRQLINUX;
+            }
+            if (gOptPingSpin > 0 && (gTuneSet & (MT7922_STA_TUNE_PINGSPIN | MT7922_STA_TUNE_PINGSPIN2)) == 0UL) {
+                ULONG ps = (gOptPingSpin >= 2) ? MT7922_STA_TUNE_PINGSPIN2 : MT7922_STA_TUNE_PINGSPIN;   /* 1.2 GA */
+                gTuneSet |= MT7922_STA_TUNE_PINGSPIN | MT7922_STA_TUNE_PINGSPIN2; gTuneVal |= ps;
+            }
             ApplyTune(hfile);                           /* R0.9.6.0/R0.9.6.1 */
             FetchSpeed(hfile); PrintLinkCounters("uebergeben"); PrintSpeed("uebergeben");
             printf("VERBINDUNG AN DEN TREIBER UEBERGEBEN: Sie bleibt nach Programmende bestehen.\n");
@@ -3800,7 +3780,8 @@ static int RunConnect(HFILE hfile)
                    gStaRes.ownMac[0], gStaRes.ownMac[1], gStaRes.ownMac[2],
                    gStaRes.ownMac[3], gStaRes.ownMac[4], gStaRes.ownMac[5]);
             if ((gStaRes.ulNdisState & 2UL) != 0UL)
-                printf("NDIS ist registriert: jetzt z. B. DHCPSTRT -i lan0 bzw. IFCONFIG/PING ueber OS/2 TCP/IP.\n");
+                printf("NDIS ist registriert: jetzt z. B. DHCPSTRT -i lanN (N = Schnittstelle laut PROTOCOL.INI, [TCPIP_nif] Bindings) bzw. IFCONFIG/PING ueber OS/2 TCP/IP.\n");
+            StartRekeyDaemon();                         /* 1.0 Test 5: answers group key renewals */
         } else {
             printf("Uebergabe an den Treiber fehlgeschlagen; Verbindung wird abgebaut.\n");
         }
@@ -4036,308 +4017,85 @@ static void PrintUsage(void)
     printf("  /NDISLK:STANDARD|ALT  mit /LINKSTAT: Laengen-Reihenfolge fuer ReceiveLookahead (ALT nur zur Diagnose).\n");
     printf("  /WAIT:s      mit /LINKSTAT: s Sekunden vorher warten.\n");
     printf("  /LINKDOWN    gehaltene Verbindung abmelden und WFDMA stoppen.\n");
-    printf("  /XWLANINIT   Firmware, MAC und Scan; Treiber bleibt fuer XWLAN bereit (MT7922.SYS /NDIS /XWLAN).\n");
-    printf("  /GMTEST      GenMAC-Schnittstelle pruefen (OIDs, Scan, Netzliste) ohne XWLAN.\n");
-    printf("  /GMCONNECT:SSID  ueber die GenMAC-Schnittstelle verbinden (wie XWLAN/wpa_supplicant).\n");
-    printf("  /GMDISCONNECT    ueber die GenMAC-Schnittstelle trennen.\n");
-    printf("  /XWLAND      XWLAN-Hintergrunddienst (DETACH MT7922FWLOAD /XWLAND nach /XWLANINIT).\n");
+    printf("  /SCANABORT   laufende Suche (anderer MT7922FWLOAD) nach dem aktuellen Kanal beenden.\n");
     printf("  /TXBSSID     zusaetzlich BSS_INFO mit BSSID + RLM vor dem ROC (Linux uni_add_bss).\n");
     printf("  /TXBAND:2|5  Ziel nur im 2,4- bzw. 5-GHz-Band suchen.\n");
     printf("  /TXCH:n      Kanal, falls die SSID im Scan fehlt (sonst 1, 6, 11).  /TXCOUNT:n 1..5 Frames (Standard 3).\n");
 }
 
-/* R0.9.5.2: tell the driver that firmware and MAC are ready for XWLAN. */
-static void XwlanReady(HFILE hfile)
-{
-    static MT7922_FW_IOCTL_PACKET pk;
-    APIRET rc;
-    if (!gOwnMacValid) {
-        printf("XWLANINIT: keine MAC aus GET_NIC_CAPABILITY - XWLAN-Bereitschaft NICHT gemeldet.\n");
-        return;
-    }
-    memset(&pk, 0, sizeof(pk));
-    pk.ulMagic = MT7922_FW_IOCTL_MAGIC;
-    pk.ulVersion = MT7922_FW_IOCTL_VERSION;
-    pk.ulOperation = MT7922_FW_IOCTL_OP_XWLAN_READY;
-    pk.ulTimeoutMs = (MT7922_U32)time(NULL);       /* R0.9.5.4: XWLAN clock (seconds) */
-    pk.ulPayloadLength = 6UL;
-    memcpy(pk.payload, gOwnMac, 6U);
-    rc = SendFirmwareIoctl(hfile, &pk);
-    if (rc != 0 || pk.ulStatus != MT7922_FW_IOCTL_STATUS_OK) {
-        printf("XWLANINIT: Bereitmeldung abgelehnt: DosDevIOCtl=%lu Status=%lu\n",
-               (unsigned long)rc, (unsigned long)pk.ulStatus);
-        return;
-    }
-    gXwlanKept = 1;
-    printf("XWLANINIT: Treiber bereit fuer XWLAN (MAC %02X:%02X:%02X:%02X:%02X:%02X, Netzliste aus diesem Scan).\n",
-           gOwnMac[0], gOwnMac[1], gOwnMac[2], gOwnMac[3], gOwnMac[4], gOwnMac[5]);
-    printf("ERGEBNIS XWLANINIT: ERFOLGREICH - jetzt XWLAN (Wireless LAN Monitor) starten.\n");
-}
-
-/* R0.9.5.2: one GenMAC request (category 0x99, function 0x40 GET / 0x41 SET). */
-static MT7922_U32 GmCall(HFILE hfile, int set, MT7922_U32 oid, void *data, MT7922_U32 len, MT7922_U32 *bytes)
-{
-    MT7922_U32 par[4];
-    ULONG parLen = sizeof(par), dataLen = len;
-    APIRET rc;
-    par[0] = oid; par[1] = len; par[2] = 0UL; par[3] = 0xFFFFFFFFUL;
-    rc = DosDevIOCtl(hfile, 0x99UL, set ? 0x41UL : 0x40UL, par, sizeof(par), &parLen,
-                     data, len, &dataLen);
-    if (bytes) *bytes = par[2];
-    if (rc != 0) return 0xE0000000UL | (MT7922_U32)rc;
-    return par[3];
-}
-
-static MT7922_U32 Rd32(const unsigned char *p)
-{
-    return (MT7922_U32)p[0] | ((MT7922_U32)p[1] << 8) | ((MT7922_U32)p[2] << 16) | ((MT7922_U32)p[3] << 24);
-}
-
-/* R0.9.5.2: run queued XWLAN jobs (scan/join) in this thread, operation 15.
- * Returns the last job's driver rc; *jobs = number of jobs run. */
-static int XwDriveWork(HFILE hfile, MT7922_U32 *jobs)
-{
-    static MT7922_FW_IOCTL_PACKET wp;
-    int last = 0;
-    MT7922_U32 n = 0UL;
-    APIRET rc;
-    for (;;) {
-        memset(&wp, 0, sizeof(wp));
-        wp.ulMagic = MT7922_FW_IOCTL_MAGIC;
-        wp.ulVersion = MT7922_FW_IOCTL_VERSION;
-        wp.ulOperation = MT7922_FW_IOCTL_OP_XWLAN_WORK;
-        wp.ulTimeoutMs = (MT7922_U32)time(NULL);   /* R0.9.5.4: XWLAN clock (seconds) */
-        rc = SendFirmwareIoctl(hfile, &wp);
-        if (rc != 0 || wp.ulStatus != MT7922_FW_IOCTL_STATUS_OK || wp.ulResult == 0UL) break;
-        last = (int)wp.ulRxProbeStage;
-        ++n;
-        if (n > 4UL) break;
-    }
-    if (jobs) *jobs = n;
-    return last;
-}
-
-/* R0.9.5.2 /XWLAND: background worker for XWLAN (start with DETACH after
- * /XWLANINIT). No log file; ends when the driver is no longer ready
- * (/LINKDOWN). Long jobs run here, never in the Workplace Shell. */
-static int RunXwlanDaemon(void)
+/* /REKEYD: background worker for the group key renewal (started by /BOOT and /LINKUP).
+ * No log file; ends when the connection is taken down (/LINKDOWN). */
+static int RunRekeyDaemon(void)
 {
     static MT7922_FW_IOCTL_PACKET wp;
     HFILE hfile = 0;
     APIRET rc;
     MT7922_U32 jobs = 0UL;
+    HEV hevOnce = 0;
+    rc = DosCreateEventSem((PSZ)"\\SEM32\\MT7922\\REKEYD", &hevOnce, 0UL, FALSE);   /* 1.0 Test 5: one worker only */
+    if (rc != 0) return 0;                                  /* already running (ERROR_DUPLICATE_NAME) */
     rc = OpenDriver(&hfile);
-    if (rc != 0) { printf("XWLAND: Treiber nicht erreichbar (DosOpen=%lu)\n", (unsigned long)rc); return 8; }
-    printf("XWLAND: XWLAN-Hintergrunddienst laeuft (Ende mit MT7922FWLOAD /LINKDOWN).\n");
+    /* 1.0 Test 6: no screen output - when started by /LINKUP the worker has no standard handles
+     * (they are not inherited), and the driver handle may then be one of 0..2. */
+    if (rc != 0) return 8;
     for (;;) {
         memset(&wp, 0, sizeof(wp));
         wp.ulMagic = MT7922_FW_IOCTL_MAGIC;
         wp.ulVersion = MT7922_FW_IOCTL_VERSION;
-        wp.ulOperation = MT7922_FW_IOCTL_OP_XWLAN_WORK;
-        wp.ulTimeoutMs = (MT7922_U32)time(NULL);   /* R0.9.5.4: XWLAN clock (seconds) */
+        wp.ulOperation = MT7922_FW_IOCTL_OP_WORK;
         rc = SendFirmwareIoctl(hfile, &wp);
         if (rc != 0 || wp.ulStatus != MT7922_FW_IOCTL_STATUS_OK) break;
         if (wp.ulResult != 0UL) { ++jobs; DosSleep(20UL); }
-        else DosSleep(200UL);
+        else DosSleep(100UL);                       /* 1.0 Test 5: AP repeats group key messages after about 1 s */
     }
     DosClose(hfile);
-    printf("XWLAND: beendet nach %lu Auftraegen.\n", (unsigned long)jobs);
+    (void)jobs;
     return 0;
 }
 
-/* R0.9.5.2: wait until no XWLAN job is queued or running (the /XWLAND
- * worker may have taken it); at most about maxMs. */
-static void XwWaitIdle(HFILE hfile, MT7922_U32 maxMs)
+/* 1.0 Test 5: start "MT7922FWLOAD /REKEYD" detached (like DETACH). The worker ends by itself
+ * when the connection is taken down; a second start finds the semaphore and exits quietly. */
+static void StartRekeyDaemon(void)
 {
-    MT7922_U32 t;
-    for (t = 0UL; t < maxMs; t += 200UL) {
-        memset(&gStaReq, 0, sizeof(gStaReq));
-        gStaReq.ulMagic = MT7922_STA_MAGIC;
-        (void)StaCallEx(hfile, MT7922_STA_OP_STATUS, "STATUS", 1);
-        if (gStaRes.ulMagic != MT7922_STA_RESULT_MAGIC) return;
-        if (gStaRes.ulXwJobPending == 0UL && (gStaRes.ulXwState & 16UL) == 0UL) return;
-        DosSleep(200UL);
+    PTIB ptib;
+    PPIB ppib;
+    char path[260];
+    char args[300];
+    char fail[64];
+    RESULTCODES res;
+    size_t n;
+    if (gNoRekeyD) { printf("Gruppenschluessel-Dienst: aus (/NOREKEYD).\n"); return; }
+    if (DosGetInfoBlocks(&ptib, &ppib) != 0 || DosQueryModuleName(ppib->pib_hmte, sizeof(path), path) != 0) {
+        printf("Gruppenschluessel-Dienst: Programmpfad nicht ermittelbar - nicht gestartet.\n");
+        return;
     }
-}
-
-static int RunGenMacTest(HFILE hfile)
-{
-    static unsigned char buf[8192];
-    MT7922_U32 st, n, v, items, i, off;
-    int bad = 0;
-    printf("\nGENMAC-SCHNITTSTELLE (Kategorie 0x99):\n");
-    st = GmCall(hfile, 0, 0xFFFFFF01UL, buf, 4UL, &n);
-    v = Rd32(buf);
-    printf("  ISWIRELESS: Status 0x%08lX Wert %lu\n", (unsigned long)st, (unsigned long)v);
-    if (st != 0UL || v != 1UL) bad = 1;
-    st = GmCall(hfile, 0, 0xFFFFFF09UL, buf, 4UL, &n);
-    printf("  GenMAC-Version: Status 0x%08lX Wert 0x%08lX\n", (unsigned long)st, (unsigned long)Rd32(buf));
-    if (st != 0UL) bad = 1;
-    memset(buf, 0, 64);
-    st = GmCall(hfile, 0, 0xFFFFFF08UL, buf, 32UL, &n);
-    buf[31] = 0;
-    printf("  NIF: Status 0x%08lX \"%s\"\n", (unsigned long)st, (char *)buf);
-    st = GmCall(hfile, 0, 0xFFFFFF00UL, buf, 4UL, &n);
-    printf("  LANNUMBER: Status 0x%08lX lan%lu\n", (unsigned long)st, (unsigned long)Rd32(buf));
-    st = GmCall(hfile, 0, 0xFFFFFF02UL, buf, 4UL, &n);
-    printf("  LINKSTATUS: Status 0x%08lX Wert %lu (2 = verbunden)\n", (unsigned long)st, (unsigned long)Rd32(buf));
-    st = GmCall(hfile, 0, 0x01010101UL, buf, 6UL, &n);
-    if (st == 0UL)
-        printf("  MAC: %02X:%02X:%02X:%02X:%02X:%02X\n", buf[0], buf[1], buf[2], buf[3], buf[4], buf[5]);
-    else {
-        printf("  MAC: Status 0x%08lX (0xC0010011 = vorher MT7922FWLOAD /XWLANINIT ausfuehren)\n", (unsigned long)st);
-        bad = 1;
-    }
-    st = GmCall(hfile, 1, 0x0D01011AUL, 0, 0UL, &n);
-    if (st == 0UL) {
-        MT7922_U32 jobs = 0UL;
-        int wrc = XwDriveWork(hfile, &jobs);
-        if (!jobs) XwWaitIdle(hfile, 30000UL);
-        printf("  Scan-Auftrag: %s (rc %d)\n", jobs ? "ausgefuehrt" : "nicht noetig (Liste juenger als 30 s) oder vom Hintergrunddienst erledigt", wrc);
-        if (jobs && wrc != 0) st = 0xC0000001UL;
-    }
-    printf("  BSSID_LIST_SCAN: Status 0x%08lX%s\n", (unsigned long)st,
-           (st == 0UL) ? " (Scan gestartet oder Liste aktuell; hoechstens ein Scan je 30 s)" :
-                         " (Fehler, Rueckgabewert in /LINKSTAT)");
-    st = GmCall(hfile, 0, 0x0D010217UL, buf, sizeof(buf), &n);
-    items = (st == 0UL) ? Rd32(buf) : 0UL;
-    printf("  BSSID_LIST: Status 0x%08lX, %lu Netze, %lu Bytes\n", (unsigned long)st, (unsigned long)items, (unsigned long)n);
-    off = 4UL;
-    for (i = 0UL; i < items && off + 116UL <= n && off + 116UL <= sizeof(buf); ++i) {
-        const unsigned char *it = buf + off;
-        MT7922_U32 len = Rd32(it), sl = Rd32(it + 12), khz = Rd32(it + 72), k;
-        char ss[33];
-        if (sl > 32UL) sl = 32UL;
-        for (k = 0UL; k < sl; ++k) ss[k] = (it[16 + k] >= 0x20 && it[16 + k] < 0x7F) ? (char)it[16 + k] : '.';
-        ss[sl] = 0;
-        printf("    %-32s %02X:%02X:%02X:%02X:%02X:%02X %4lu MHz %4ld dBm %s\n",
-               sl ? ss : "(versteckt)", it[4], it[5], it[6], it[7], it[8], it[9],
-               (unsigned long)(khz / 1000UL), (long)(int)Rd32(it + 52), Rd32(it + 48) ? "verschluesselt" : "offen");
-        if (len < 116UL) break;
-        off += len;
-    }
-    if (items == 0UL) bad = 1;
-    printf("ERGEBNIS GMTEST: %s\n", bad ? "NICHT ERFOLGREICH" : "ERFOLGREICH - GenMAC-Schnittstelle antwortet, Netzliste vorhanden");
-    return bad ? 3 : 0;
-}
-
-/* R0.9.5.2: the XWLAN connection path without XWLAN. MT7922FWLOAD plays
- * wpa_supplicant: SET SSID, EAPOL over the private OIDs 0C/0D/0E, keys with
- * OID_802_11_ADD_KEY. The passphrase comes from MT7922WPA.CFG (never logged). */
-static int RunGenMacConnect(HFILE hfile)
-{
-    static MT7922_WPA_SUPPLICANT sup;
-    static unsigned char buf[1700], reply[600], eth[700];
-    char pass[80];
-    MT7922_U32 st, n, v, rlen, tries, sent = 0UL, got = 0UL;
-    unsigned char own[6], ap[6];
-    int r, keysOk = 0;
-    printf("\nVERBINDEN UEBER DIE GENMAC-SCHNITTSTELLE (wie XWLAN/wpa_supplicant): \"%s\"\n", gOptGmSsid);
-    st = GmCall(hfile, 0, 0x01010101UL, own, 6UL, &n);
-    if (st != 0UL) { printf("  MAC: Status 0x%08lX - vorher MT7922FWLOAD /XWLANINIT\n", (unsigned long)st); return 3; }
-    if (ReadPassphrase(gOptGmSsid, pass, sizeof(pass)) != 0) return 3;
-    memset(&sup, 0, sizeof(sup));
-    r = mt7922_wpa_psk(pass, (const MT7922_FW_U8 *)gOptGmSsid, gOptGmSsidLen, sup.pmk);
-    memset(pass, 0, sizeof(pass));
-    if (r != 0) { printf("  Passphrase muss 8..63 Zeichen lang sein.\n"); return 3; }
-    v = 7UL; (void)GmCall(hfile, 1, 0x0D010118UL, &v, 4UL, &n);       /* WPA2-PSK */
-    v = 6UL; (void)GmCall(hfile, 1, 0x0D01011BUL, &v, 4UL, &n);       /* AES */
-    v = 1UL; (void)GmCall(hfile, 1, 0xFFFFFF0BUL, &v, 4UL, &n);       /* EAPOL to us */
-    memset(buf, 0, 36);
-    buf[0] = (unsigned char)gOptGmSsidLen;
-    memcpy(buf + 4, gOptGmSsid, gOptGmSsidLen);
-    st = GmCall(hfile, 1, 0x0D010102UL, buf, 36UL, &n);
-    if (st == 0UL) {
-        MT7922_U32 jobs = 0UL;
-        int wrc = XwDriveWork(hfile, &jobs);       /* if /XWLAND runs, it may have done it already */
-        if (jobs && wrc != 0) st = 0xC0000001UL;
-        if (jobs) printf("  Verbinden im Treiber: rc %d\n", wrc);
-        else XwWaitIdle(hfile, 10000UL);
-    }
-    printf("  SET SSID: Status 0x%08lX\n", (unsigned long)st);
-    PrintLastJoin(hfile);                          /* R0.9.5.3 */
-    if (st != 0UL) {
-        printf("  (0xC0000001: Netz nicht in der Liste, kein WPA2-PSK/CCMP oder Anmeldung fehlgeschlagen; Rueckgabewert in /LINKSTAT)\n");
-        memset(&sup, 0, sizeof(sup));
-        return 3;
-    }
-    st = GmCall(hfile, 0, 0x0D010101UL, ap, 6UL, &n);
-    printf("  BSSID: Status 0x%08lX %02X:%02X:%02X:%02X:%02X:%02X\n", (unsigned long)st,
-           ap[0], ap[1], ap[2], ap[3], ap[4], ap[5]);
-    if (st != 0UL) { memset(&sup, 0, sizeof(sup)); return 3; }
-    memcpy(sup.aa, ap, 6);
-    memcpy(sup.spa, own, 6);
-    MakeSnonce(sup.snonce);
-    mt7922_wpa_default_rsn_ie(sup.rsn_ie);
-    sup.rsn_ie_length = MT7922_WPA_RSN_IE_BYTES;
-    for (tries = 0UL; tries < 150UL && !keysOk; ++tries) {
-        st = GmCall(hfile, 0, 0xFFFFFF0CUL, &v, 4UL, &n);
-        if (st != 0UL || v == 0UL) { DosSleep(100UL); continue; }
-        st = GmCall(hfile, 0, 0xFFFFFF0DUL, buf, sizeof(buf), &n);
-        if (st != 0UL || n < 18UL) { DosSleep(50UL); continue; }
-        ++got;
-        r = mt7922_wpa_supplicant_rx(&sup, buf + 14, n - 14UL, reply, sizeof(reply), &rlen);
-        if (r == MT7922_WPA_RX_MSG2_READY || r == MT7922_WPA_RX_MSG4_READY) {
-            memcpy(eth, ap, 6); memcpy(eth + 6, own, 6); eth[12] = 0x88; eth[13] = 0x8E;
-            memcpy(eth + 14, reply, rlen);
-            st = GmCall(hfile, 1, 0xFFFFFF0EUL, eth, 14UL + rlen, &n);
-            ++sent;
-            printf("  EAPOL %s gesendet: Status 0x%08lX\n", (r == MT7922_WPA_RX_MSG2_READY) ? "2/4" : "4/4",
-                   (unsigned long)st);
-            if (r == MT7922_WPA_RX_MSG4_READY && st == 0UL) {
-                memset(buf, 0, 64);
-                buf[0] = 48; buf[7] = 0xC0; buf[8] = 16; memcpy(buf + 12, ap, 6);   /* pairwise + transmit */
-                memcpy(buf + 32, sup.ptk + 32, 16);
-                st = GmCall(hfile, 1, 0x0D01011DUL, buf, 48UL, &n);
-                printf("  ADD_KEY paarweise: Status 0x%08lX\n", (unsigned long)st);
-                if (st == 0UL) {
-                    memset(buf, 0, 64);
-                    buf[0] = (unsigned char)(32UL + sup.gtk_length);
-                    buf[4] = (unsigned char)sup.gtk_index;
-                    buf[8] = (unsigned char)sup.gtk_length;
-                    memset(buf + 12, 0xFF, 6);
-                    memcpy(buf + 32, sup.gtk, sup.gtk_length);
-                    st = GmCall(hfile, 1, 0x0D01011DUL, buf, 32UL + sup.gtk_length, &n);
-                    printf("  ADD_KEY Gruppe (Index %lu): Status 0x%08lX\n", (unsigned long)sup.gtk_index, (unsigned long)st);
-                    if (st == 0UL) {
-                        keysOk = 1;
-                        /* R0.9.5.2: the driver renews the group key itself */
-                        memset(&gStaReq, 0, sizeof(gStaReq));
-                        gStaReq.ulMagic = MT7922_STA_MAGIC;
-                        memcpy(gStaReq.key, sup.ptk, 32);
-                        memcpy(gStaReq.data, sup.replay, 8);
-                        gStaReq.ulDataLength = 8UL;
-                        (void)StaCall(hfile, MT7922_STA_OP_REKEY_KEYS, "REKEY");
-                        memset(gStaReq.key, 0, sizeof(gStaReq.key));
-                    }
-                }
-                memset(buf, 0, 64);
-            }
-        } else if (r < 0) {
-            printf("  EAPOL-Nachricht abgelehnt (rc %d)\n", r);
+    n = strlen(path);
+    memcpy(args, path, n + 1UL);
+    memcpy(args + n + 1UL, "/REKEYD", 8UL);
+    args[n + 9UL] = 0;
+    memset(&res, 0, sizeof(res));
+    /* 1.0 Test 6: the worker must not inherit any open file (redirected output, log file):
+     * Test 5 left ...1CONNECT.LOG open in the worker, later FIND/TYPE failed with SYS0032 and the
+     * next MT7922FWLOAD could not recreate its log. All handles are made non-inheritable for the
+     * start and restored afterwards. */
+    {
+        ULONG st[64];
+        ULONG h, mask = 0x00000080UL | 0x00004000UL | 0x00002000UL | 0x00001000UL;
+        int rc;
+        for (h = 0UL; h < 64UL; ++h) {
+            st[h] = 0xFFFFFFFFUL;
+            if (DosQueryFHState((HFILE)h, &st[h]) != 0) { st[h] = 0xFFFFFFFFUL; continue; }
+            if ((st[h] & 0x00000080UL) == 0UL) (void)DosSetFHState((HFILE)h, (st[h] & mask) | 0x00000080UL);
+            else st[h] = 0xFFFFFFFFUL;               /* was already non-inheritable: leave it */
         }
+        rc = (int)DosExecPgm(fail, sizeof(fail), EXEC_BACKGROUND, (PSZ)args, NULL, &res, (PSZ)path);
+        for (h = 0UL; h < 64UL; ++h)
+            if (st[h] != 0xFFFFFFFFUL) (void)DosSetFHState((HFILE)h, st[h] & mask & ~0x00000080UL);
+        if (rc != 0)
+            printf("Gruppenschluessel-Dienst: Start fehlgeschlagen.\n");
+        else
+            printf("Gruppenschluessel-Dienst gestartet (beantwortet die Gruppenschluessel-Erneuerung des Routers).\n");
     }
-    memset(&sup, 0, sizeof(sup));
-    st = GmCall(hfile, 0, 0xFFFFFF02UL, &v, 4UL, &n);
-    printf("  EAPOL empfangen=%lu gesendet=%lu, LINKSTATUS=%lu\n", (unsigned long)got, (unsigned long)sent, (unsigned long)v);
-    gStaReq.ulMagic = MT7922_STA_MAGIC;
-    (void)StaCall(hfile, MT7922_STA_OP_STATUS, "STATUS");
-    PrintLinkCounters("GenMAC");
-    printf("ERGEBNIS GMCONNECT \"%s\": %s\n", gOptGmSsid,
-           (keysOk && gStaRes.ulLinkState == MT7922_STA_LINK_UP) ?
-           "ERFOLGREICH (WPA2 ueber die GenMAC-Schnittstelle, Verbindung im Treiber)" : "NICHT ERFOLGREICH");
-    return (keysOk && gStaRes.ulLinkState == MT7922_STA_LINK_UP) ? 0 : 3;
-}
-
-static int RunGenMacDisconnect(HFILE hfile)
-{
-    MT7922_U32 st, n, v = 0UL;
-    printf("\nTRENNEN UEBER DIE GENMAC-SCHNITTSTELLE: OID_802_11_DISASSOCIATE\n");
-    st = GmCall(hfile, 1, 0x0D010115UL, &v, 4UL, &n);
-    (void)GmCall(hfile, 0, 0xFFFFFF02UL, &v, 4UL, &n);
-    printf("ERGEBNIS GMDISCONNECT: Status 0x%08lX, LINKSTATUS=%lu (%s)\n", (unsigned long)st, (unsigned long)v,
-           v == 0UL ? "getrennt; Treiber bleibt fuer XWLAN bereit" : "noch verbunden");
-    return (st == 0UL && v == 0UL) ? 0 : 3;
 }
 
 /* R0.9.4.0: /LINKSTAT and /LINKDOWN talk to a link kept by an earlier
@@ -4352,12 +4110,26 @@ static int RunLinkOnly(void)
     (void)action;
     rc = OpenDriver(&hfile);
     if (rc != 0) {
-        printf("MT7922$/WRND32$ kann nicht geoeffnet werden: DosOpen=%lu\n", (unsigned long)rc);
+        printf("MT7922$ kann nicht geoeffnet werden: DosOpen=%lu\n", (unsigned long)rc);
         return 8;
     }
-    if (gOptGmTest) { result = RunGenMacTest(hfile); DosClose(hfile); return result; }
-    if (gOptGmConnect) { result = RunGenMacConnect(hfile); DosClose(hfile); return result; }
-    if (gOptGmDisconnect) { result = RunGenMacDisconnect(hfile); DosClose(hfile); return result; }
+    if (gOptScanAbort) {                                  /* 1.0 Test 8: STOP of the manager during a scan */
+        static MT7922_FW_IOCTL_PACKET abortPacket;
+        memset(&abortPacket, 0, sizeof(abortPacket));
+        abortPacket.ulMagic = MT7922_FW_IOCTL_MAGIC;
+        abortPacket.ulVersion = MT7922_FW_IOCTL_VERSION;
+        abortPacket.ulOperation = MT7922_FW_IOCTL_OP_SCAN_ABORT;
+        rc = SendFirmwareIoctl(hfile, &abortPacket);
+        DosClose(hfile);
+        if (rc != 0 || abortPacket.ulStatus != MT7922_FW_IOCTL_STATUS_OK) {
+            printf("ERGEBNIS SCANABORT: IOCTL=%lu Status=%lu - nicht angenommen.\n",
+                   (unsigned long)rc, (unsigned long)abortPacket.ulStatus);
+            return 1;
+        }
+        printf("ERGEBNIS SCANABORT: %s\n", abortPacket.ulResult != 0UL ?
+               "Suche wird nach dem aktuellen Kanal beendet." : "keine Suche aktiv.");
+        return 0;
+    }
     memset(&gStaReq, 0, sizeof(gStaReq));
     gStaReq.ulMagic = MT7922_STA_MAGIC;
     if (gOptLinkStat) {
@@ -4421,6 +4193,9 @@ static int RunLinkOnly(void)
             } else if (gStaRes.ulLinkLost) {             /* R0.9.7.0: for WLANAUTO.CMD */
                 printf("WARNUNG: AP nicht mehr erreichbar (keine ACKs) - neu verbinden.\n");
                 result = 4;
+            } else if (gSpeedInfo.ulRxDead) {            /* 1.0 Test 3b: receive stalled, TX still ACKed */
+                printf("WARNUNG: Empfang steht seit mehr als 10 s (Senden wird bestaetigt) - neu verbinden.\n");
+                result = 4;
             }
             if (gOptDhcp && result == 0) {
                 memcpy(gOwnMac, gStaRes.ownMac, 6);
@@ -4443,8 +4218,16 @@ static int RunLinkOnly(void)
         FetchSpeed(hfile); PrintLinkCounters("vorher"); PrintSpeed("vorher");
         (void)StaCall(hfile, MT7922_STA_OP_STOP, "STOP");
         if (StopDma(hfile) != 0) {
-            printf("WARNUNG: DMA_STOP nicht bestaetigt.\n");
-            result = 9;
+            /* 1.0 Test 5: the driver finishes its clean-up even after a partial error, so a
+             * second STOP finds an empty record and clears what is left (Funk aus = full reset) */
+            printf("Hinweis: erster Stopp unvollstaendig - zweiter Versuch.\n");
+            DosSleep(300UL);
+            if (StopDma(hfile) != 0) {
+                printf("WARNUNG: DMA_STOP nicht bestaetigt.\n");
+                result = 9;
+            } else {
+                printf("ERGEBNIS LINKDOWN: Verbindung abgemeldet, WFDMA gestoppt (zweiter Versuch).\n");
+            }
         } else {
             printf("ERGEBNIS LINKDOWN: Verbindung abgemeldet, WFDMA gestoppt.\n");
         }
@@ -4517,12 +4300,14 @@ int main(int argc, char **argv)
         int k;
         for (k = 1; k < argc; ++k)
             if ((argv[k][0] == '/' || argv[k][0] == '-') && OptionIs(argv[k] + 1, "NOLOG")) gNoLog = 1;
+        for (k = 1; k < argc; ++k)
+            if ((argv[k][0] == '/' || argv[k][0] == '-') && OptionIs(argv[k] + 1, "NOREKEYD")) gNoRekeyD = 1;
     }
     {
         int k;
         for (k = 1; k < argc; ++k)
-            if ((argv[k][0] == '/' || argv[k][0] == '-') && OptionIs(argv[k] + 1, "XWLAND"))
-                return RunXwlanDaemon();          /* R0.9.5.2: no log file */
+            if ((argv[k][0] == '/' || argv[k][0] == '-') && OptionIs(argv[k] + 1, "REKEYD"))
+                return RunRekeyDaemon();          /* no log file */
     }
     LogStart();
     printf("Protokoll: %s (wird bei jedem Start neu angelegt)\n", MT7922_LOG_FILE);
@@ -4621,6 +4406,16 @@ int main(int argc, char **argv)
                     gOptIrqExtra |= (int)MT7922_STA_IRQ_NOWAKE;   /* 1.0 Test 3: Linux wake path off */
                 } else if (OptionIs(a + 1, "RXWACHE:0")) {
                     gOptIrqExtra |= (int)MT7922_STA_IRQ_NORXWD;   /* 1.0 Test 3: stall watchdog off */
+                } else if (OptionIs(a + 1, "L1:1")) {
+                    gOptL1Keep = 1;                               /* 1.2 Test 1: ASPM untouched */
+                } else if (OptionIs(a + 1, "LINUXMASKE:0")) {
+                    gOptLinuxMask = 0;                            /* 1.2 Test 1 */
+                } else if (OptionIs(a + 1, "PINGSPIN:0")) {
+                    gOptPingSpin = 0;                             /* 1.2 Test 2: no retry of a refused echo reply */
+                } else if (OptionIs(a + 1, "PINGSPIN:1")) {
+                    gOptPingSpin = 1;
+                } else if (OptionIs(a + 1, "PINGSPIN:2")) {
+                    gOptPingSpin = 2;                             /* 1.2 Test 2: retry up to 2 ms */
                 } else if (OptionIs(a + 1, "L1:0")) {
                     gOptIrqExtra |= (int)MT7922_STA_IRQ_NOL1;     /* 1.0 Test 3: PCIe ASPM L1 off (opt-in) */
                 } else if (OptionIs(a + 1, "DIAG")) {
@@ -4692,18 +4487,8 @@ int main(int argc, char **argv)
                     gOptNdisLk = MT7922_STA_FLAG_NDIS_LK_ALT;
                 } else if (OptionIs(a + 1, "LINKDOWN")) {
                     gOptLinkDown = 1;
-                } else if (OptionIs(a + 1, "XWLANINIT")) {
-                    gOptXwlanInit = 1;
-                } else if (OptionIs(a + 1, "GMTEST")) {
-                    gOptGmTest = 1;
-                } else if (OptionPrefix(a + 1, "GMCONNECT") && a[10] == ':' && a[11] != 0) {
-                    MT7922_U32 n;
-                    for (n = 0UL; a[11 + n] != 0 && n < 32UL; ++n) gOptGmSsid[n] = a[11 + n];
-                    gOptGmSsid[n] = 0;
-                    gOptGmSsidLen = n;
-                    gOptGmConnect = 1;
-                } else if (OptionIs(a + 1, "GMDISCONNECT")) {
-                    gOptGmDisconnect = 1;
+                } else if (OptionIs(a + 1, "SCANABORT")) {
+                    gOptScanAbort = 1;
                 } else if (OptionPrefix(a + 1, "WAIT")) {
                     gOptWaitSeconds = OptionValue(a + 1 + 4, 0UL);
                     if (gOptWaitSeconds > 3600UL) gOptWaitSeconds = 3600UL;
@@ -4776,14 +4561,14 @@ int main(int argc, char **argv)
     hfile = 0;
     scanFound = 0;
 
-    printf("MT7922 Firmware Loader 1.0 Test 3 - Scan, WPA2/WPA3-Verbindung, verschluesselter Datenpfad\n");
+    printf("MT7922 Firmware Loader 1.2 GA - Scan, WPA2/WPA3-Verbindung, verschluesselter Datenpfad\n");
     printf("Target: MediaTek 14C3:0616 / ASUS subsystem 105B:E0DF\n");
     printf("Transport: MCU-WM TX q17, FW_SCATTER TX q16, RX-event q0 pre-FW / MCU-WA RX ring4 post-FW\n");
     printf("Order: PCIe LPCTL / ASIC / WFSYS reset / DMA rings / TOP driver-own / L0s disable / MCU\n\n");
     printf("Hinweis: DMA nutzt die physischen Adressen von D32AllocMem; die AMD-IOMMU wird vorher geprueft.\n\n");
 
 
-    if (gOptLinkStat || gOptLinkDown || gOptGmTest || gOptGmConnect || gOptGmDisconnect)
+    if (gOptLinkStat || gOptLinkDown || gOptScanAbort)
         return FinishProgram(RunLinkOnly());
     patch = ReadFile(patchPath, &patchLength);
     if (patch == 0) { printf("Patchdatei nicht lesbar: %s\n", patchPath); return FinishProgram(2); }
@@ -4814,7 +4599,7 @@ int main(int argc, char **argv)
     (void)action;
     rc = OpenDriver(&hfile);
     if (rc != 0) {
-        printf("MT7922$/WRND32$ kann nicht geoeffnet werden: DosOpen=%lu\n", (unsigned long)rc);
+        printf("MT7922$ kann nicht geoeffnet werden: DosOpen=%lu\n", (unsigned long)rc);
         free(patch); free(ram); return FinishProgram(8);
     }
 
@@ -4838,7 +4623,7 @@ int main(int argc, char **argv)
             (void)StaCallEx(hfile, MT7922_STA_OP_STATUS, "STATUS", 1);
             if (gStaRes.ulPersistent) {
                 printf("Eine Verbindung wird im Treiber gehalten (/LINKUP).\n");
-                printf("Zuerst trennen: MT7922FWLOAD /LINKDOWN (WLAN Manager: Trennen).\n");
+                printf("Zuerst trennen: MT7922FWLOAD /LINKDOWN (SF MT7922 WLAN Manager: Trennen).\n");
                 DosClose(hfile); free(patch); free(ram); return FinishProgram(16);
             }
             printf("WFDMA ist noch aktiv (Funk ein / Boot mit /FWONLY). Stoppe WFDMA und starte neu.\n");
@@ -5031,11 +4816,8 @@ int main(int argc, char **argv)
             return FinishProgram(0);
         }
         if (downloadRc == 0) downloadRc = RunScanAndOptionalQ17Test(hfile, &scanFound);
-        if (downloadRc == 0 && gOptXwlanInit) XwlanReady(hfile);
         if (gLinkKept)
             printf("WFDMA bleibt aktiv: die Verbindung wird vom Treiber gehalten (/LINKDOWN baut sie ab).\n");
-        else if (gXwlanKept)
-            printf("WFDMA bleibt aktiv fuer XWLAN (/LINKDOWN stoppt).\n");
         else if (StopDma(hfile) != 0)
             printf("WARNUNG: DMA_STOP nach dem N9_READY-Lauf nicht bestaetigt; keine erneute Warmstart-Freigabe annehmen.\n");
         DosClose(hfile); free(patch); free(ram);
@@ -5082,7 +4864,7 @@ int main(int argc, char **argv)
            gOptReadEfuse ? " (inklusive EEPROM-Blocklesen)" : "");
     if (gOptFwOnly) {                    /* R0.9.9.2: boot step - no scan, no connection */
         printf("ERGEBNIS FWONLY: Firmware geladen, MAC initialisiert; WFDMA bleibt aktiv, es wird NICHT verbunden.\n");
-        printf("Spaeter verbinden: MT7922FWLOAD /CONNECT:... /LINKUP oder SFWLANM.EXE (Upload wird dann uebersprungen).\n");
+        printf("Spaeter verbinden: MT7922FWLOAD /CONNECT:... /LINKUP oder SFWIFIM.EXE (Upload wird dann uebersprungen).\n");
         DosClose(hfile); free(patch); free(ram);
         return FinishProgram(0);
     }
@@ -5096,11 +4878,8 @@ int main(int argc, char **argv)
         return FinishProgram(15);
     }
     printf("Hardware-Empfang in Ordnung.\n");
-    if (gOptXwlanInit) XwlanReady(hfile);
     if (gLinkKept)
         printf("WFDMA bleibt aktiv: die Verbindung wird vom Treiber gehalten (/LINKDOWN baut sie ab).\n");
-    else if (gXwlanKept)
-        printf("WFDMA bleibt aktiv: der Treiber ist bereit fuer XWLAN (/LINKDOWN stoppt).\n");
     else if (StopDma(hfile) != 0)
         printf("WARNUNG: RX-Capture erfolgreich, aber DMA_STOP nicht bestaetigt; Ressourcen bleiben fail-closed.\n");
     DosClose(hfile);

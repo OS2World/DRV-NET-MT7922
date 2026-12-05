@@ -1,4 +1,3 @@
-/* SPDX-License-Identifier: BSD-2-Clause */
 /* (c) Sigurd Fastenrath - 2026 */
 #include "mt7922_bridge.h"
 int mtbr_validate(const MTBR_HEADER *h,MTNET_U32 inlen,MTNET_U32 outlen)

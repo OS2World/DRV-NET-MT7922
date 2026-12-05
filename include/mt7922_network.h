@@ -1,4 +1,3 @@
-/* SPDX-License-Identifier: BSD-2-Clause */
 /* (c) Sigurd Fastenrath - 2026 */
 #ifndef MT7922_NETWORK_H
 #define MT7922_NETWORK_H
@@ -7,7 +6,6 @@
 #include "mt7922_ndis.h"
 #include "mt7922_worker.h"
 #include "mt7922_wlan_ctrl.h"
-#include "mt7922_genmac.h"
 #include "mt7922_power.h"
 #include "mt7922_recovery.h"
 #include "mt7922_station.h"
@@ -33,11 +31,6 @@ typedef struct MT7922_NETWORK_API {
     int (*worker_post)(MTWORK_QUEUE *, MTNET_U32, MTNET_U32,
                        const MTNET_U8 *, MTNET_U32);
     int (*worker_take)(MTWORK_QUEUE *, MTWORK_ITEM *);
-    int (*genmac_ioctl)(MTGEN_CONTEXT *, MTNET_U32, MTGEN_IOCTL_PARAMS *, MTNET_U8 *, MTNET_U32);
-    int (*genmac_get)(MTGEN_CONTEXT *, MTNET_U32, MTNET_U8 *,
-                      MTNET_U32, MTGEN_RESULT *);
-    int (*genmac_set)(MTGEN_CONTEXT *, MTNET_U32, const MTNET_U8 *,
-                      MTNET_U32, MTGEN_RESULT *);
     int (*station_add)(MTSTA_TABLE *, const MTNET_U8[6], MTNET_U32, MTNET_U32);
     int (*station_transition)(MTSTA_TABLE *, const MTNET_U8[6], MTNET_U32);
     int (*station_remove)(MTSTA_TABLE *, const MTNET_U8[6]);
@@ -56,7 +49,6 @@ typedef struct MT7922_NETWORK_CONTEXT {
     MTWORK_QUEUE worker;
     MTPKT_POOL packet_pool;
     MTNDIS_ADAPTER ndis;
-    MTGEN_CONTEXT genmac;
     MTSTA_TABLE stations;
     MTBA_REORDER reorder;
     MTDATA_SCHED data_queues;

@@ -1,4 +1,3 @@
-/* SPDX-License-Identifier: BSD-2-Clause */
 /* (c) Sigurd Fastenrath - 2026 */
 #ifndef MT7922_RECOVERY_H
 #define MT7922_RECOVERY_H

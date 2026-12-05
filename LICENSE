@@ -23,3 +23,8 @@ SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER
 CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY,
 OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+Not covered by this licence (see DRITTANBIETER_HINWEISE_DE.md):
+- the MediaTek firmware files (not part of this package),
+- the DRV32 kit and the MiniDDK by David Azarewicz (not part of this package; needed to build),
+- the SF MT7922 WLAN Manager and its installer (closed source, not part of this package).

@@ -1,0 +1,1348 @@
+cc -std=c89 -Wall -Wextra -Werror -Iinclude -Ihost_stubs -o test_init tests/test_init.c src/mt7922_init.c
+cc -std=c89 -Wall -Wextra -Werror -Iinclude -Ihost_stubs -o test_bar tests/test_bar.c src/mt7922_bar.c
+cc -std=c89 -Wall -Wextra -Werror -Iinclude -Ihost_stubs -o test_ioctl tests/test_ioctl.c
+cc -std=c89 -Wall -Wextra -Werror -Iinclude -Ihost_stubs -o test_core tests/test_core.c src/mt7922_core.c src/mt7922_match.c
+cc -std=c89 -Wall -Wextra -Werror -Iinclude -Ihost_stubs -o test_match tests/test_match.c src/mt7922_match.c
+cc -std=c89 -Wall -Wextra -Werror -Iinclude -Ihost_stubs -o test_regs tests/test_regs.c
+cc -std=c89 -Wall -Wextra -Werror -Iinclude -Ihost_stubs -DMT7922_HOST_TEST -o test_driver_probe tests/test_driver_probe_host.c os2/MT7922.c src/mt7922_regmap.c src/mt7922_bar.c src/mt7922_dma.c src/mt7922_mt76_queue.c src/mt7922_connac.c src/mt7922_rx_parse.c src/mt7922_wpa.c src/mt7922_net.c src/mt7922_packet.c src/mt7922_ndis.c src/mt7922_worker.c src/mt7922_wlan_ctrl.c src/mt7922_bridge.c src/mt7922_power.c src/mt7922_recovery.c src/mt7922_regulatory.c src/mt7922_station.c src/mt7922_agg.c src/mt7922_dataq.c src/mt7922_stats.c src/mt7922_network.c
+cc -std=c89 -Wall -Wextra -Werror -Iinclude -Ihost_stubs -o test_connac tests/test_connac.c src/mt7922_connac.c src/mt7922_fw.c
+cc -std=c89 -Wall -Wextra -Werror -Iinclude -Ihost_stubs -o test_wpa tests/test_wpa.c src/mt7922_wpa.c
+cc -std=c89 -Wall -Wextra -Werror -Iinclude -Ihost_stubs -o test_ip tests/test_ip.c src/mt7922_ip.c
+cc -std=c89 -Wall -Wextra -Werror -Iinclude -Ihost_stubs -o test_dma tests/test_dma.c src/mt7922_dma.c
+cc -std=c89 -Wall -Wextra -Werror -Iinclude -Ihost_stubs -o test_mt76_queue tests/test_mt76_queue.c src/mt7922_mt76_queue.c
+cc -std=c89 -Wall -Wextra -Werror -Iinclude -Ihost_stubs -o test_regmap tests/test_regmap.c src/mt7922_regmap.c
+cc -std=c89 -Wall -Wextra -Werror -Iinclude -Ihost_stubs -o test_rx_parse tests/test_rx_parse.c src/mt7922_rx_parse.c
+cc -std=c89 -Wall -Wextra -Werror -Iinclude -Ihost_stubs -o test_netstack tests/test_netstack.c src/mt7922_net.c src/mt7922_packet.c src/mt7922_ndis.c src/mt7922_worker.c src/mt7922_wlan_ctrl.c src/mt7922_bridge.c src/mt7922_power.c src/mt7922_recovery.c src/mt7922_regulatory.c src/mt7922_station.c src/mt7922_agg.c src/mt7922_dataq.c src/mt7922_stats.c src/mt7922_network.c
+cc -std=c89 -Wall -Wextra -Werror -Iinclude -Ihost_stubs -o test_sae tests/test_sae.c src/mt7922_sae.c src/mt7922_wpa.c
+cc -std=c89 -Wall -Wextra -Werror -Iinclude -Ihost_stubs -o test_lanif tests/test_lanif.c
+cc -x c -std=c89 -Wall -Wextra -Werror -Iinclude -Ihost_stubs -fsyntax-only tools/MT7922TEST.C
+cc -x c -std=c89 -Wall -Wextra -Werror -Iinclude -fsyntax-only tools/MT7922FWCHK.C src/mt7922_fw.c
+cc -x c -std=c89 -Wall -Wextra -Werror -Iinclude -Ihost_stubs -fsyntax-only tools/MT7922AUTO.C
+cc -x c -std=c89 -Wall -Wextra -Werror -Iinclude -Ihost_stubs -fsyntax-only tools/MT7922FWLOAD.C src/mt7922_fw.c src/mt7922_connac.c src/mt7922_rx_parse.c src/mt7922_wpa.c src/mt7922_ip.c src/mt7922_sae.c
+cc -std=c89 -Wall -Wextra -Werror -fno-builtin -o test_memset tests/test_memset.c src/mt7922_mem.c
+python3 tests/run_static_checks.py
+PASS: native SYS links the new Linux mt76 queue module
+PASS: software queue state tracks head tail queued and ring size
+PASS: initial software indices are synced from the hardware DMA_IDX
+PASS: q16/q17 (+ R0.9.2.0 TX0) software queues are initialized once after ring readback and before DMA-enable configuration
+PASS: TX queue reserves, commits and reclaims with Linux mt76 boundaries
+PASS: descriptor length uses SD_LEN0 bits 29:16 and LAST_SEC0
+PASS: device DMA_IDX and descriptor DMA_DONE both gate descriptor reuse
+PASS: hardware completion must move DMA_IDX in the host endpoint model
+PASS: Linux queue reset order is CPU_IDX, DMA_IDX, ring_size, desc_base
+PASS: RX queue descriptors are published only after all ring setup
+PASS: all six hardware DMA_IDX reset values are checked before WFDMA enable
+PASS: all 14 Linux RX/TX prefetch controls are programmed
+PASS: firmware IOCTL ABI v17 exports the complete q17 forensic snapshot
+PASS: firmware utility reports queue head/tail/queued on failure
+PASS: DMA-IOMMU gate is retained before PCI bus mastering
+PASS: no host interrupt enable was added without a verified DRV32 ISR path
+PASS: descriptor and payload CPU-linear plus bus addresses are captured
+PASS: all four TX descriptor dwords are captured
+PASS: ring register readbacks and post-doorbell DMA_IDX are captured
+PASS: WFDMA, interrupt and MCU state snapshots are captured read-only
+PASS: FWLOAD prints all DMA progress samples, ring registers and RX event descriptors
+PASS: build identifies the Linux MT7921/MT7922 driver lineage and R0.8.9.4 revision
+PASS: MT7922 PCI command is read from the matched endpoint BDF
+PASS: Memory Space is enabled before MMIO while Bus Master stays off
+PASS: Bus Master is enabled only after DMA preparation and AMD-Vi recheck
+PASS: live PCI Command is captured before cleanup on failure and in runtime state
+PASS: DMA_STOP restores and verifies the original PCI Command
+PASS: PCI diagnostic ABI remains 19; current firmware transport ABI is v17
+PASS: FWLOAD logs original and active PCI Command plus decode bits
+PASS: host test proves command 0x0006 on BDF 03:00.0
+PASS: host q17 timeout test keeps Bus Master enabled until explicit stop
+PASS: firmware IOCTL ABI v17 is 568 dwords plus 4096-byte payload
+PASS: TX descriptor words are emitted in physical memory order buf0/ctrl/buf1/info
+PASS: TX timeout captures endpoint PCI Command and Status read-only
+PASS: TX timeout finds and validates the upstream AMD Phoenix bridge by secondary bus
+PASS: TX timeout snapshots bridge command/status and secondary status without writes
+PASS: TX timeout captures WFDMA HIF_MISC, EXT1 and global prefetch status
+PASS: TX timeout captures TOP ownership state and restores the exact L1 selector
+PASS: FWLOAD prints the endpoint, upstream bridge, WFDMA and ownership snapshots
+PASS: legacy R030 log filename is not renamed
+PASS: host integration test simulates bridge status and checks q17 timeout snapshots
+PASS: LPCTL physical register uses the Linux PCI fixed-map BAR0+0xE0010
+PASS: PCI diagnostic IOCTL ABI is bumped to 19 and packet size is 808 bytes
+PASS: Firmware IOCTL protocol is v17 and packet size is 7460 bytes
+PASS: LPCTL access uses direct BAR0 and does not switch the L1 remap selector
+PASS: LPCTL firmware-own SET request waits for OWN_SYNC
+PASS: LPCTL driver-own CLR request waits for OWN_SYNC to clear
+PASS: LPCTL SET and CLR each use a bounded Linux-style OS/2 timer poll and three retries
+PASS: TOP_LPCR ownership is acquired after completed WFDMA setup and before first MCU/scatter submission
+PASS: LPCTL timeout has a dedicated status code and diagnostics
+PASS: early LPCTL/WFSYS failures do not run WFDMA stop writes before WFDMA setup
+PASS: WFSYS reset has its own diagnostic stage
+PASS: FWLOAD reports LPCTL state on success and failure
+PASS: host integration covers successful handshake, both SYNC timeouts, transient retries and timer-arm failure
+PASS: ASIC register addresses match Linux L1 register definitions
+PASS: PCIe LPCTL, ASIC identity and WFSYS reset precede complete ring programming
+PASS: TOP driver-own and PCIe L0s disable occur only at the first firmware boundary
+PASS: ASIC CHIPID is interpreted as Linux u16 and no strict 0x7922 rejection remains
+PASS: Linux 0x7961 plus HW_BOUND bit 7 compatibility mapping is implemented
+PASS: L1 ASIC register helper restores exact selector and verifies readback
+PASS: ASIC identity is visible in success and failure FWLOAD logs
+PASS: host integration covers normal ASIC ID, 0x7961 bound special case and cleanup
+PASS: diagnostic IOCTL ABI is 19/808 bytes while firmware protocol is v17/7460 bytes
+R0.5.6 q17 diagnostics: PASS (current ABI v17, q17 samples, all ring registers, RX descriptors and frame dump)
+PASS: driver identifies R0.8.9.13
+PASS: R0.9.4.0: Hardware Manager version follows the revision, date is the real build date
+PASS: INIT attempts permanent RM adapter registration
+PASS: RM registration verifies exact MT7922 and ASUS subsystem IDs
+PASS: RM entry claims BAR0 and shared IRQ before creating adapter
+PASS: persistent adapter survives normal DMA stop
+PASS: only DEINSTALL releases the persistent inventory
+PASS: OPEN/CLOSE/INITCOMPLETE/SAVERESTORE leave RM entry intact
+PASS: TX payload sync occurs before descriptor publication
+PASS: descriptor sync occurs before q17 CPU_IDX doorbell
+PASS: cache sync fallback uses writeback and ordering fence
+PASS: code documents that DRV32 fallback is not Linux DMA-API equivalence
+PASS: hardware manager lifecycle has host integration coverage
+PASS: build guide describes persistent RM adapter and DMA sync limitation
+PASS: driver documents Linux MT7921/MT7922 default prefetch dispatch
+PASS: all 14 Linux default RX/TX extension assignments match the exact ordered register/value pairs
+PASS: TX0 queue setup still performs the preliminary Linux 0x4 write
+PASS: host integration verifies all 14 MT792x prefetch assignments
+PASS: all 14 extension registers remain available to q17 forensic snapshots
+PASS: FWLOAD reports the default profile and compares q17 extension against 0x03800004
+PASS: R0.6.1 prefetch regression is part of the standard host test target
+PASS: ring indices are reset before ring configuration
+PASS: ring_size is written before desc_base in the production implementation
+PASS: host DMA test expects ring_size then desc_base
+PASS: q17 ring expects size at D4414 before base at D4410
+PASS: ArcaOS build notes document Linux ring setup order
+PASS: WFDMA TX/RX enable bits are cleared before the idle poll
+PASS: idle poll covers both TX_DMA_BUSY and RX_DMA_BUSY
+PASS: DMASHDL TX disable happens after WFDMA idle poll
+PASS: DMASHDL bypass is enabled before WFDMA reset
+PASS: WFDMA reset is clear-then-set RMW after bypass
+PASS: R0.9.4.0: hardware-manager version/date come from the build (DriverIdentityInit)
+PASS: WFSYS reset and DMA ring programming complete before firmware ownership is attempted
+PASS: TOP driver-own is a single cached attempt at firmware-start boundary
+PASS: ownership completion matches Linux: FW_OWN clear; DRV_OWN need not latch
+PASS: failed ownership snapshots are copied before the failure return
+PASS: PCIe L0s is disabled only after successful TOP driver-own and before q17
+PASS: both MCU q17 and FWDL q16 require the ownership gate
+PASS: ownership and PCIe PM have distinct firmware IOCTL failure codes
+PASS: loader identifies pre-submit ownership and PCIe PM failures explicitly
+PASS: host integration proves deferred ownership, q17 success and no-doorbell failure
+R0.6.6 RX cache/timer regression checks passed.
+PASS: GET_NIC_CAPAB uses Linux CE command CID 0x8a
+PASS: CE command uses Linux MCU_Q_SET=1 selector and zero-length request
+PASS: post-firmware MCU-WA response body is copied only after RXD/cache synchronization
+PASS: response body length is bounded by existing IOCTL payload capacity
+PASS: NIC TLV parser bounds header, count, lengths and known TLV minimum sizes
+PASS: unknown TLVs are skipped by declared length
+PASS: FWLOAD queries and reports MAC and PHY capability
+PASS: native Open Watcom FWLOAD links Connac parser
+PASS: firmware IOCTL ABI is v15 and 7460 bytes
+PASS: no IRQ/ISR implementation was added in R0.7.6
+PASS: Linux Connac2 selector values are QUERY=0, SET=1, RESERVED=2, NA=3
+PASS: GET_NIC_CAPABILITY frame uses MCU_Q_SET, not MCU_Q_QUERY
+PASS: FW-prefixed commands retain MCU_Q_NA
+PASS: byte-level unit test verifies SET=1 and FW NA=3
+PASS: firmware transport ABI is v17 / 7460 bytes
+PASS: driver and loader identify R0.8.9.13
+PASS: R0.8.9 loader banner
+PASS: capability error path emits extended q17 diagnostics
+PASS: diagnostics include TX frame bytes
+PASS: diagnostics include TX DMA completion samples
+PASS: diagnostics include eight descriptors from selected MCU RX ring
+PASS: all post-firmware MCU commands select MCU-WA ring 4
+PASS: firmware-start commands retain WM event ring 3
+PASS: MCU-WA ring uses its own software head and tail
+PASS: RX descriptor recycling uses selected ring base and buffer pool
+PASS: timeout snapshot captures selected MCU RX ring
+PASS: FWLOAD labels MCU-WA diagnostics explicitly
+PASS: EXT command IDs are defined
+PASS: EFUSE_BUFFER_MODE EXT_CID 0x21 uses SET and ACK
+PASS: EFUSE_ACCESS EXT_CID 0x01 uses QUERY and ACK
+PASS: post-firmware commands use MCU-WA RX ring4
+PASS: EFUSE response is length checked and copied
+PASS: all 3584 EEPROM bytes are read in 16-byte blocks
+PASS: EFUSE buffer is selected before block reads
+PASS: response address is checked before writing
+PASS: MAC_INIT IOCTL exists
+PASS: loader calls MAC init only after complete EFUSE read
+PASS: L1 remap accepts Wi-Fi subsystem register window and restores selector
+PASS: MDP DCR1 and DCR0 are individually recorded as tests 1 and 2
+PASS: 20 WTBL entries each receive an independent test result
+PASS: both bands execute six register tests each
+PASS: RTS PROTECT_CTRL command is attempted after both bands
+PASS: RTS PROTECT_CTRL command retains 12-byte Linux payload
+PASS: EEPROM response length and data offset remain corrected
+PASS: release identity is R0.8.9
+PASS: firmware IOCTL ABI v17 uses the 7460-byte sequential test packet
+PASS: packet carries 35 per-test status and measurement records
+PASS: DCR1 and DCR0 follow Linux void-RMW semantics and remain independent tests
+PASS: all 20 WTBL entries are attempted independently
+PASS: each band attempts all six register tests without early return
+PASS: RTS MCU command is attempted after earlier register failures
+PASS: the 35-test run returns only after RTS and aggregates the first error
+PASS: loader prints all per-test records before aggregate failure return
+PASS: driver and loader use R0.8.9.13 identity
+PASS: Linux fixed-map entries for WTBL, MDP, both bands are present
+PASS: resolver implements direct, fixed and Linux L1-fallback regions
+PASS: MDP/WTBL/band diagnostic reads use the Linux resolver
+PASS: fixed-map writes target the translated BAR0 offset directly
+PASS: SWDEF MODE uses correct MT792x register and NORMAL value
+PASS: SWDEF fixed-map write/readback occurs before TOP ownership
+PASS: SWDEF failure has an explicit IOCTL result
+PASS: ABI v17 carries SWDEF and per-test mapping diagnostics
+PASS: loader prints mapped BAR0 offsets for each of the 35 results
+PASS: WTBL command retains Linux ADM_COUNT_CLEAR bit 12 and polling order
+PASS: 35-result sequence and independent RTS attempt remain in place
+PASS: MDP DCR1 uses Linux RMW semantics without mandatory post-write readback
+PASS: MDP DCR0 preserves two separate Linux SET operations
+PASS: Band-1 fixed mappings match Linux physical-to-BAR0 offsets
+PASS: Linux two-RMW sequence calculates a full combined final expectation
+PASS: The second RMW still writes the value from its own fresh read, as Linux does
+PASS: A mismatch in optional readback is classified as WRITE_ONLY, not PASS or hard FAIL
+PASS: WRITE_ONLY is distinct from hard FAIL and accurately described by the loader
+PASS: Legacy numeric value 3 remains ABI-compatible with R0.8.6
+PASS: All 35 result slots and the RTS command remain in the same order
+PASS: The Linux band setup keeps two distinct RMW calls for TMAC and DMA
+PASS: MIB_SCR1 performs separate TX and RX duration SET operations
+PASS: BAR0 covers the complete fixed-map region before MAC MMIO access
+PASS: Build script identifies R0.8.9.4 and documents WRITE_ONLY semantics
+PASS: No obsolete strict helper remains in the MAC-init implementation
+PASS: release identity and fixed IOCTL ABI
+PASS: legacy RX_PROBE and per-channel batch operations remain available
+PASS: Q5 polling validates DMA_DONE, length and bus range
+PASS: monitor setup includes MAC, RX path, channel, filters and UNI sniffer
+PASS: FWLOAD reports dual-band scan and preserves first raw frame
+PASS: build notes distinguish raw RX from NDIS indication
+PASS: UNI SNIFFER config uses ch_band 1/2 from nl80211 band
+PASS: RX_FILTER is fire-and-forget while SNIFFER commands await ACK
+PASS: initial monitor order is enable, KeepFullPwr, then sniffer channel context
+PASS: R0.9.1.2: every retune configures the sniffer context; legacy CHANNEL_SWITCH only after it
+PASS: RX filter enables monitor frames and clears DROP_OTHER_BEACON
+PASS: Connac builders retain UNI SNIFFER framing
+PASS: R0.8.9.13 retains beacon-scan operation and firmware ABI v17/7460 bytes
+PASS: legacy RX_PROBE remains separate from the Beacon/Probe-Response scanner
+PASS: beacon parser preserves Linux RXD group ordering and monitor Group 5 RCPI
+PASS: RSN parser identifies WPA2 PSK and WPA2 Enterprise AKMs
+PASS: RSN parser identifies WPA3 SAE, FT-SAE and transition mode
+PASS: RSN parser identifies WPA3 Enterprise Suite-B-192, OWE and PMF flags
+PASS: firmware-owned full scan carries the complete German 2.4/5-GHz passive channel list
+PASS: FWLOAD prints RSN security classification and PMF separately
+PASS: native SYS and FWLOAD both link the shared RXD parser
+PASS: host C89 suite includes dedicated RXD/Beacon parser tests
+PASS: BUILD.CMD contains no raw pipe metacharacter; WMAKE/error handling retained
+PASS: monitor session and band context are separate runtime state
+PASS: SET_RX_PATH is once per monitor session
+PASS: R0.9.1.2: SNIFFER context is refreshed on every retune (Linux CNM change_chanctx)
+PASS: R0.9.1.2: retunes use SNIFFER_ENABLE+SNIFFER_CONFIG; CHANNEL_SWITCH only with /CHSW
+PASS: DMA runtime reset clears monitor session/context
+PASS: host tests verify per-channel context retune and re-entry
+PASS: FWLOAD retains BSS and q17 diagnostics
+PASS: firmware IOCTL ABI remains v17/7460 bytes
+PASS: scan includes 13 2.4GHz channels and full supported German 5GHz plan
+PASS: scan is passive and sends no Probe Requests
+PASS: channel-to-band mapping distinguishes 2.4 and 5 GHz
+PASS: R0.9.1.2: Beacon channel must be present; off-channel Beacons are attributed to their own channel
+PASS: WPA3 SAE/FT-SAE, transition mode, Suite-B-192 and OWE are parsed
+PASS: host tests cover WPA2/WPA3 and OWE
+SKIPPED tests/check_r0898_channel_scan.py (firmware binaries not in this tree)
+PASS: q17 timeout remains DMA_IDX-gated and fail-closed
+PASS: q5 timeline captures timer-spaced ring and descriptor state
+PASS: q5 timer reset preserves a completed frame before cleanup failure
+PASS: q17 diagnostic retains previous successful channel-switch frame
+PASS: Q5 recycle success/failure counters are exposed
+PASS: active operation 9 runs per-channel Q5 monitor sweeps, not firmware START_HW_SCAN
+PASS: scan channel list covers both bands and keeps channel 124 last
+PASS: host tests cover DMA_IDX ownership and monitor band context
+PASS: R0.8.9.13 driver and loader identity is consistent
+PASS: firmware IOCTL ABI v17 has the checked 7460-byte packet size
+PASS: q5 records elapsed OS/2 ticks with each timeline sample
+PASS: q5 uses OS/2 timer callbacks rather than a fraction of spin-guard iterations
+PASS: q5 32-tick regression checks all eight expected time marks
+PASS: q5 preserves a completed RX frame when timer reset fails
+PASS: q17 captures up to the complete 140-byte command frame
+PASS: q17 stores the last successful channel-switch frame for comparison
+PASS: host regression compares successful 5-GHz channel 40 with failed channel 56 after band-context change
+PASS: q17 grace is bounded to two OS/2 ticks and never frees a stationary DMA descriptor
+PASS: failed q17 CHANNEL_SWITCH test keeps descriptor ownership and restarts after DMA_STOP
+PASS: native build notes require same-revision ABI v17 binaries and document new forensics
+PASS: timed-forensics audit is included in the standard host check
+R0.8.9.13 timed DMA forensic audit: PASS (13 checks)
+PASS: SET_RX_PATH is issued once per monitor session
+PASS: R0.9.1.2: CHANNEL_SWITCH is opt-in (/CHSW); CNM retune is SNIFFER_CONFIG
+PASS: SNIFFER_CONFIG helper is invoked for initial setup and every retune
+PASS: SET_RX_PATH mask and CHANNEL_SWITCH stream count match Linux
+PASS: host test checks per-channel retune and band transition
+PASS: build notes describe the R0.9.1.2 retune order
+PASS: SNIFFER_CONFIG helper builds a complete band-specific TLV
+PASS: SET_RX_PATH is once per monitor session
+PASS: R0.9.1.2: every retune reconfigures the sniffer context (Linux CNM change_chanctx)
+PASS: context state is updated only after command success
+PASS: host tests verify one config per retune including the band transition
+PASS: build documents initial setup and band transition order
+PASS: audit remains part of standard host checks
+PASS: driver, loader and build identify R0.8.9.13
+PASS: TX pool reserves one 4-KiB DMA buffer for every q16/q17 descriptor
+PASS: q16 and q17 descriptor indices map to disjoint persistent TX buffer slots
+PASS: TX descriptor points to its own buffer and payload is synchronized before publish
+PASS: DMA verification and both allocation paths cover the full TX pool
+PASS: Linux CHANNEL_SWITCH (opt-in /CHSW) is followed only after command success by MAC timing and counter reset
+PASS: MAC timing uses Linux CCK/OFDM timeout, band-specific SIFS, IFS and CFEND rate
+PASS: MAC timing disables and restores TX/RX arbitration around timing writes
+PASS: Linux read-to-clear aggregation counters and airtime counters are reset after channel switch
+R0.8.9.13 Linux channel/DMA follow-up: PASS (9 checks)
+PASS: driver, FWLOAD and build identify R0.9.3.0
+PASS: MAC_ENABLE precedes one-time SET_RX_PATH
+PASS: initial monitor setup enables sniffer before configuring its context
+PASS: R0.9.1.2: sniffer context is configured before the opt-in CHANNEL_SWITCH
+PASS: CHANNEL_SWITCH success precedes MAC timing and MIB reset
+PASS: MAC timing uses Linux band-specific SIFS and restores arbitration
+PASS: q17 TX slots remain distinct and DMA_IDX is ownership boundary
+PASS: q17 diagnostics retain previous successful channel-switch evidence
+PASS: host tests verify channel-context transition and q17 DMA ownership
+PASS: inherited Linux full-path audit remains in make check
+PASS: active driver identity is R0.9.1.2
+PASS: operation 9 no longer submits firmware START_HW_SCAN
+PASS: scan runs per-channel passive monitor batches
+PASS: scan plan starts on 2.4 GHz and then switches once to 5 GHz
+PASS: known q17 channel 124 remains last
+PASS: each dwell is bounded to one second
+PASS: quiet channels do not abort the full scan
+PASS: RX frames are parsed and BSS entries deduplicated by BSSID+channel
+PASS: SNIFFER_CONFIG precedes the opt-in CHANNEL_SWITCH; initial context is configured after SNIFFER_ENABLE
+PASS: SNIFFER_CONFIG uses a separate payload and cannot overwrite CHANNEL_SWITCH channel_band
+PASS: band context is updated only after successful SNIFFER_CONFIG
+PASS: FWLOAD requests the 60-second scan parameter
+PASS: FWLOAD prints per-channel transport and q5 descriptor/DMA diagnostics
+PASS: Connac2 firmware scan command definitions remain available but are not the active operation-9 path
+R0.9.1.2 scan checks: PASS (14 checks)
+PASS: active driver and FWLOAD identify R0.9.1
+PASS: network framework initializes without starting DMA/IRQ
+PASS: native DRV32 build compiles all portable network/control modules
+PASS: host test target builds and runs complete network contract suite
+PASS: NDIS packet ownership retains WAIT_FOR_RELEASE until explicit ReceiveRelease
+PASS: bridge protocol uses validated offsets and opaque tokens, not pointers
+PASS: bridge validates input and output extents independently and rejects unknown flags
+PASS: station/WCID, BA reorder and WMM AC modules are included
+PASS: live network context publishes the complete module API table
+PASS: regulatory gate blocks DFS transmit until CAC
+PASS: NDIS and GenMAC remain explicitly separate from the PCIe hardware core
+PASS: R0.9.1 documentation does not claim a finished NDIS CCT or hardware data path
+R0.9.1 network integration checks: PASS (12 checks)
+PASS: boot banner prints requested copyright notice
+PASS: banner prints driver version and build date
+PASS: CONFIG.SYS /V is documented
+PASS: R0.9.8.0: pause only with /V:n, n seconds as 32 OS/2 ticks each
+PASS: banner and Hardware-Manager status are printed before the optional pause
+PASS: display hold remains explicitly enabled by /V
+Boot banner regression result: 0 failure(s)
+PASS: IOCTL ABI is version 19 and packet is 808 bytes
+PASS: driver exposes a read-only AMD IOMMU probe for PCI class 08/06/00
+PASS: probe scans AMD vendor 1022 and IOMMU capability ID 0F
+PASS: probe reads AMD-Vi control at MMIO 0x18 and checks IommuEn bit 0
+PASS: probe only reads PCI/MMIO and does not write configuration or MMIO
+PASS: probe fails closed for absent/unreadable/unsupported AMD-Vi hardware
+PASS: DMA_VERIFY collects live AMD-Vi state in addition to CPU page checks
+PASS: DMA_INITIALIZE rejects active or unknown AMD-Vi before device setup
+PASS: driver rechecks AMD-Vi immediately before enabling PCI Bus Master
+PASS: manual IOMMU-DIRECT operator override has been removed
+PASS: FWLOAD retains explicit final start confirmation
+PASS: loader calls the real Connac2 firmware downloader after DMA init
+PASS: mt76 q16/q17 queue accounting and DMA_IDX reclamation are integrated
+PASS: host completion model exercises DMA_IDX advancement and descriptor DMA_DONE
+PASS: missing DMA_IDX advance is returned as a TX timeout with ring diagnostics
+PASS: current firmware IOCTL ABI v17 retains TX ownership bookkeeping and expanded diagnostics
+PASS: WFDMA initialization toggles logic and DMASHDL reset bits before ring setup
+PASS: DMASHDL bypass uses the PCI fixed-map alias at BAR0+0xd6004
+PASS: WFDMA disable sequence clears all upstream enable and omit-info bits
+PASS: firmware loader prints TX diagnostics on q17 and q16 submission failures
+PASS: loader logs every q17 command, q16 chunk and N9_READY result
+PASS: transport includes MCU command q17, FW scatter q16 and RX event q0
+PASS: firmware transport has patch, WM download and N9_READY confirmation
+PASS: host tests cover active, unknown, and pre-bus-master recheck
+PASS: automatic FWLOAD log remains enabled
+PASS: PCI IOCTL ABI is now 19
+PASS: PCI diagnostic packet is now 808 bytes
+PASS: DMA stages use the existing stage field
+PASS: a new diagnostic stage clears stale expected-value data
+PASS: WFDMA preparation reports exact stages
+PASS: driver-own L1 remap records original, programmed, readback and restore values
+PASS: ring verification records actual and expected register values
+PASS: register snapshots are captured before resource cleanup
+PASS: loader prints stage name and register values on init failure
+PASS: WFDMA enable readback preserves the actual value
+PASS: no new IOMMU bypass was added
+R0.3.1 diagnostic instrumentation checks passed.
+PASS: DMASHDL logical register remains 0x7c026004
+PASS: PCI fixed-map alias is BAR0+0xd6004
+PASS: current PCI diagnostic ABI is 19 / 808 bytes
+PASS: DMASHDL initialization uses the direct BAR0 helper
+PASS: direct helper performs before / write / readback
+PASS: direct helper records before, readback, and bypass mask
+PASS: new stage names the fixed-map access
+PASS: loader emits direct BAR0 values
+PASS: other L1 remap ownership path remains
+PASS: DMA IOMMU guard remains and no bypass token is introduced
+R0.3.2 DMASHDL fixed-map checks passed.
+SKIPPED tests/check_r027_logging_runtime.py (firmware binaries not in this tree)
+PASS: operation 9 no longer emits START_HW_SCAN or CANCEL_HW_SCAN
+PASS: scan issues one bounded per-channel RX_BEACON_SCAN_BATCH operation
+PASS: driver copies the last channel's q5 diagnostics into the operation-9 result
+PASS: FWLOAD reports actual last channel and MCU command
+PASS: FWLOAD reports q5 ring base, size, CPU/DMA indices and descriptor state
+PASS: FWLOAD preserves first raw received frame and structured BSS result
+R0.9.1.1 scan transport diagnostics: PASS (6 checks)
+PASS: operation 9 accepts the 5-60 second scan parameter range
+PASS: operation 9 invokes the host-managed channel sweep
+PASS: scan groups 2.4 GHz first and 5 GHz second, leaving channel 124 last
+PASS: per-channel dwell is fixed and bounded to one second
+PASS: quiet channels are completed without aborting the full sweep
+PASS: Beacon frames are parsed and BSS entries are merged by BSSID+channel
+PASS: every retune configures the band context; CHANNEL_SWITCH is opt-in afterwards
+PASS: initial monitor setup retains SNIFFER_ENABLE before initial SNIFFER_CONFIG
+PASS: DMA initialization allocates and validates descriptor/RX pools before exposing rings
+PASS: Q5 ring 5 is populated with n-1 buffers and published by CPU_IDX
+PASS: RX descriptors match Linux mt76 SD_LEN0-only posting
+PASS: Q5 recycle returns consumed buffers and advances tail/head/CPU_IDX
+PASS: Q5 validates DMA_DONE, length and buffer range before parsing/copying
+PASS: operation 9 no longer treats SCAN_DONE as proof of a successful scan
+PASS: q17 ownership remains fail-closed and DMA_IDX-gated
+PASS: boot banner uses exact OS/2 wording and copyright is preserved
+R0.9.1.2 Q5/scan lifecycle checks: PASS (16 checks)
+SKIPPED tests/check_r0912_cnm_q17.py (firmware binaries not in this tree)
+PASS: 0xF0 is defined as mt76 MCU_EVENT_COREDUMP
+PASS: journal keeps 16 events with ring/eid/seq/len/pkt-type/channel/q17 and 64 raw bytes
+PASS: coredump payload is captured without the 36-byte RXD (Linux coredump_event)
+PASS: a coredump fragment can never be taken as a command reply
+PASS: no MCU command is submitted after an assert
+PASS: dwell aborts immediately with stage FIRMWARE_ASSERT
+PASS: operation 11 returns journal or paged coredump chunks with a 48-byte header
+PASS: channel statistics v2 carry unsolicited/coredump counters
+PASS: FWLOAD saves MT7922_COREDUMP.BIN, prints coredump text and the journal
+PASS: host regression covers coredump abort, journal, capture text and MCU lockout
+R0.9.1.3 coredump regression: PASS (10 checks)
+PASS: 0x4670 equals little-endian 'p','F' at offsets 4..5 of the old offset-1 layout
+PASS: CHIP_CONFIG length is 328 bytes
+PASS: CHIP_CONFIG data[] offset is 8
+PASS: driver writes KeepFullPwr at data[] offset
+PASS: old offset-1 write removed
+PASS: new layout keeps data_size (bytes 4..5) zero
+PASS: driver identity R0.9.1.4 or later (fix retained in R0.9.2.0)
+PASS: ring-4 packets that are not RX_EVENT go to the TXS/TX-free/frame path
+PASS: MCU reply wait never matches a non-event packet
+PASS: UNI command ids DEV_INFO 0x01, BSS_INFO 0x02, ROC 0x27 in the 48-byte UNI TXD
+PASS: station order: SNIFFER off, DEV_INFO, BSS_INFO, ROC JOIN, TX, then ROC abort, BSS_INFO, DEV_INFO
+PASS: ROC is fire-and-forget as in Linux (wait_resp=false)
+PASS: operation 12 requires a monitor context, firmware alive and free TX0 slots
+PASS: TX0 slots are separate, counted and never reused within a DMA session
+PASS: descriptor covers only the 64-byte TXWI; TXP points at the frame
+PASS: TXD: ALTX0, long format, 802.11 header, FIX_RATE (except opt-in auto-rate data, R0.9.6.0)+HTC_VLD, BA_DISABLE, REM_TX_COUNT 15
+PASS: IOCTL ABI unchanged (version 17, 7460 bytes) with new operation 12
+PASS: FWLOAD: /TXPROBE is opt-in and runs only after the scan
+PASS: R0.9.2.1: TX-free token from bits 30:16 (G14 0x00018001), BSSID/RLM step, raw RX capture
+PASS: 5-GHz fallback never broadcasts on DFS channels
+PASS: driver identity R0.9.2.1
+R0.9.2.0 station TX regression: PASS (14 checks)
+PASS: operation 13 with START/EAPOL_RX/EAPOL_TX/SET_KEY/HOLD/STOP
+PASS: START follows the Linux order (sniffer off, uni_add_dev, uni_add_bss, STA_REC NONE, ROC, auth, assoc, STA_REC ASSOC, bmc)
+PASS: every failure path cleans up (ROC abort, STA_REC removal, BSS/DEV off)
+PASS: STA_REC uses UNI 0x03 with KEY_V2 (0x11) CCMP (5)
+PASS: TX0 slots are returned by TX-free tokens (no fixed 16-frame limit)
+PASS: FWLOAD: 4-way handshake via mt7922_wpa_supplicant_rx, PTK TK and GTK installed
+PASS: passphrase: read from MT7922WPA.CFG or console, wiped, never passed to printf
+PASS: refuses networks without CCMP and without PSK/SAE (R0.9.9.3: PMF and WPA3 supported)
+PASS: Open Watcom build links mt7922_wpa.c into MT7922FWLOAD.EXE
+PASS: /CONNECT is opt-in
+PASS: sub-operations DATA_TX 7, DATA_RX 8, ROC_RELEASE 9, STATUS 10; ABI v17 packet unchanged
+PASS: TXD3 PROTECT_FRAME only for frames with the Protected bit (mgmt/EAPOL unchanged)
+PASS: DATA_TX: NDIS TransmitChain -> 802.11 Protected ToDS -> AC_BE queue -> TransmitConfirm
+PASS: DATA_TX only with PTK+GTK installed (link UP)
+PASS: RX drops FCS/ICV/MIC errors and undecrypted protected frames before conversion
+PASS: RX queue bounded (8) with drop counter; ReceiveChain WAIT_FOR_RELEASE + ReceiveRelease on delivery
+PASS: group frames from our BSSID (data, deauth, disassoc) reach the session
+PASS: cleanup flushes the RX queue and closes the NDIS model
+PASS: ROC release uses the UNI ROC abort and keeps the session
+PASS: RX framing accepts a CCMP header left in place (ExtIV) and an unstripped MIC
+PASS: FWLOAD /DHCP: DORA, gateway ARP, 4 pings, ROC release, 4 pings, hold with ARP/ping answers, RELEASE
+PASS: /DHCP is opt-in and the result maps to exit code 3
+PASS: Open Watcom build links mt7922_ip.c into MT7922FWLOAD.EXE
+PASS: driver identifies R0.9.4.0
+PASS: MT7922LXCHK rejects a 79,896-byte alias data object like the SYS1719 driver (exit 1, names the object)
+PASS: MT7922LXCHK accepts a 58,000-byte alias data object (exit 0)
+PASS: MT7922LXCHK warns when less than 4 KiB headroom remains
+PASS: MT7922LXCHK refuses a non-LX file (exit 2)
+PASS: BUILD.CMD runs the image check and fails the build on error
+PASS: link pool, data frame, STA request and RX capture live in the host pages of the TX pool
+PASS: host pages are never handed to the device (device slot bound unchanged)
+PASS: DMA stop releases an open link pool before the TX pool is freed
+PASS: LINK_KEEP is sub-operation 11; result 1316 bytes (R0.9.5.2) with service counters and MACs
+PASS: XCHG lock (implicitly LOCKed, SMP-safe) via Watcom pragma aux
+PASS: timer callback never waits: TryLock, skip and count otherwise
+PASS: every IOCTL holds the lock (rings never shared with the timer)
+PASS: service checks DMA_IDX before touching descriptors (WBINVD only with work) and is bounded
+PASS: service only runs for an active persistent session without firmware assert
+PASS: background frames processed (TX-free, data, deauth) while persistent
+PASS: timer stopped before session cleanup and before DMA_STOP frees memory
+PASS: LINK_KEEP releases the ROC first and arms a 1-tick OS/2 timer
+PASS: FWLOAD /LINKUP keeps the link, skips STOP and DMA_STOP; /LINKSTAT and /LINKDOWN skip DMA init
+PASS: kept link keeps the DHCP lease (no DHCPRELEASE)
+PASS: driver identifies R0.9.4.0
+PASS: all DRV32 NDIS callbacks are implemented
+PASS: NDIS frontend is opt-in (/NDIS on the DEVICE= line)
+PASS: NdisInit + NdisRegisterDriver are called only at INIT
+PASS: StartXmit never yields (interrupt-time safe) and uses a bounded TryLock
+PASS: StartXmit without link drops and reports SUCCESS, busy reports OUT_OF_RESOURCE
+PASS: indication: TestAndOff, ReceiveLookahead, IndicationsOn, IndicationsComplete; re-entry guarded
+PASS: indication runs from the timer only after LinkUnlock
+PASS: TX0 wait loop does not yield when gDmaNoYield is set
+PASS: Hardware Manager: version from revision text, date from __DATE__, description with build
+PASS: no hard-coded Hardware Manager version/date left
+PASS: DriverIdentityInit precedes every Rm1CreateDriver
+PASS: boot banner build date is the real build date
+PASS: FWLOAD shows NDIS state/counters and the NETADDRESS hint
+PASS: native build links the DRV32 NDIS library from the kit, not from the project
+PASS: host stand-in Dev32ndis.h is our own (marked host-only)
+PASS: no DRV32 kit file is part of the project tree
+PASS: network/ndis_naps: NIF, PROTOCOL.INI and CONFIG.SYS examples (DriverName MT7922$, /NDIS)
+PASS: R0.9.4.1: binding diagnostics (section name, CcName, ModuleID, Open calls) in STATUS, boot line and /LINKSTAT
+PASS: R0.9.4.1: PROTOCOL.INI example has no trailing comments; NIF section [MT7922_nif] for NAPS
+PASS: R0.9.4.2: ProcessParms walks the PROTOCOL.INI list (DRIVERNAME match) and sets CcName from the own section
+PASS: R0.9.4.3: traffic classification, ReceiveLookahead status, frame snapshots, /NDISLK switch; TEST0943 runs DHCP normal/swapped and static IP
+PASS: R0.9.4.2: STATUS answers NDIS state while WFDMA is not running
+PASS: old non-installable network draft removed
+PASS: data object relief: scan workspace packet and first raw beacon in the host pages (24 pages)
+PASS: unusable RX descriptor skipped in the drain loop (G14 R0.9.5.1: receive stall, auth rc -5)
+PASS: RX problems counted with details; also MCU rings and the scan wait
+PASS: group key handshake (1/2 -> 2/2) in the WPA module, linked into the driver
+PASS: encrypted EAPOL after the handshake goes to the EAPOL queue (supplicant or driver), not to TCP/IP
+PASS: driver rekey only with KCK|KEK handed over (sub-op 12); keys wiped at cleanup and DMA stop
+PASS: AP loss: 12 unanswered TX frames in a row -> not associated (the manager or MT7922AUTO reconnects)
+PASS: FWLOAD hands KCK|KEK to the driver after /CONNECT
+PASS: STATUS result 1316 bytes
+PASS: all OS/2 .CMD scripts keep every line below the CMD.EXE limit (SYS1065, max 1000 chars)
+PASS: revision R0.9.5.3 in driver, loader, NIF and build
+PASS: LAST_JOIN is STA sub-operation 13; STA result stays 1316 bytes, TX probe result 224 bytes
+PASS: every START result is kept in the host pages (26 pages) and cleared with the DMA pool
+PASS: ROC JOIN requested once more without a grant
+PASS: short ring-4 records go to the TX status path in the MCU waits
+PASS: FWLOAD prints the last join in /LINKSTAT
+PASS: revision R0.9.5.4+
+PASS: the only persistent timer left is the link service
+PASS: timer refusals counted (waits, MCU wait, RX sample, link service) and reported, STATUS still 1316 bytes
+PASS: WLAN.CMD, WLANAUTO.CMD: CRLF, OS/2 CMD rules, no CFG upload (R0.9.10.0: TEST0960 archived)
+PASS: revision R0.9.6.0, build log BUILD_V12GA.LOG
+PASS: link pool (R0.9.9.8: 96 slots, 62 RX FIFO), host pages 64, bigger per-tick budgets
+PASS: auto-rate only for unicast non-EAPOL data; default stays fixed
+PASS: auto-rate only on the NDIS (TCP/IP) path, switched by STA op TUNE
+PASS: STATUS stays 1316 bytes (OID table 25 entries + tempo words)
+PASS: FWLOAD: /CONNECT:*, /AUTORATE[:0|1], LINKSTAT exit 4 when the AP is lost, tempo line
+PASS: revision R0.9.6.1, build log BUILD_V12GA.LOG
+PASS: TUNE bits RXFILTER/UCPRIO, opt-in (default 0)
+PASS: RX filter: only IPv4/ARP, no IPv4 multicast, ARP requests for other hosts dropped; EAPOL handled before
+PASS: unicast priority keeps the last FIFO places for unicast
+PASS: own IP learned from TX; byte counters and filter counters in STATUS (still 1316 bytes)
+PASS: FWLOAD: /SCHNELL, /RXFILTER, /UCPRIO change only the given bits; /TEMPO:s measures KB/s
+PASS: revision R0.9.6.2, build log BUILD_V12GA.LOG
+PASS: data-ring drain stops (frame stays in the ring) while the link FIFO is full
+PASS: timer tick/IRQ: up to 4 drain/indicate rounds, only while back-pressure and progress
+PASS: 32 TX0 slots; STATUS still 1316 bytes with back-pressure counters
+PASS: FWLOAD shows back-pressure and extra rounds (LINKSTAT and TEMPO)
+PASS: current revision, build log and loader identity
+PASS: STA op 15 IRQ, opt-in flags; STATUS still 1316 bytes with IRQ counters
+PASS: handler: checks HOST_INT_STA, masks, acknowledges (W1C), EOI, services rings, unmasks
+PASS: registration: MSI via PsdMsiAlloc, else INTx line (shared), Dev32Help_SetIRQ; timer stays
+PASS: FWLOAD: /IRQ[:MSI|INTX|B|INTXB|AUS], result line and LINKSTAT line
+PASS: revision R0.9.8.0, build log BUILD_V12GA.LOG
+PASS: handler masks and unmasks the PCIe MAC interrupt around the service (fresh MSI edge)
+PASS: timer tick runs the re-arm watchdog; counter exported (STATUS still 1316 bytes)
+PASS: STA op 16 POWER: KeepFullPwr + MCU_CE_CMD_SET_PS_PROFILE (0x05)
+PASS: /V without pause, /V:n pauses n s (max 30)
+PASS: FWLOAD: /WACH[:0|1], /SCHNELL includes it, IRQ duration check, new LINKSTAT line
+PASS: current revision and build log present
+PASS: /IRQ, /IRQ:MSI and /IRQ:B select convention B; /IRQ:A keeps the old one for diagnosis
+PASS: /LINKUP switches interrupts on automatically (short check), /IRQ:AUS still opts out
+PASS: tick leaves rings 5/4 to the interrupt handler while it runs, keeps AP-loss and ring 3
+PASS: current revision and build log present
+PASS: automatic NDIS: only without /NDIS and /NONDIS, registers only with a MT7922$ section
+PASS: /LINKUP switches /AUTORATE on unless /AUTORATE:0 was given
+PASS: WLANAUTO.CMD: CRLF, sets winscale and tcprwinsize, R0991 folder, no CFG upload hint lost
+PASS: revision R0.9.9.4, build log BUILD_V12GA.LOG
+PASS: channels 149-165 in channel domain, scan plan and band map
+PASS: DMA restart accepts the invalid INTx route while the MSI vector stays registered
+PASS: FWLOAD: H&P stays default, H2E on refusal or /H2E, RSNXE in Assoc and message 2/4
+PASS: FWLOAD accepts every 5 GHz channel the driver scans (incl. 149-165)
+PASS: channel domain (SET_CHAN_DOMAIN) lists the same 5 GHz channels
+PASS: 149-165 present everywhere
+PASS: third-party notices: mt76 ISC notice, MediaTek firmware licence, DRV32 conditions, GPL references, trademarks
+PASS: host stubs are own stand-ins: no 'copied from' text, every stub names its origin
+PASS: no DRV32 kit files anywhere in the project tree
+PASS: revision R0.9.9.7 in driver and FWLOAD
+PASS: /KOHAERENT: WBINVD stays the default, only skipped with gDmaCoherent
+PASS: /KOHAERENT only on the held link, PCIe No-Snoop cleared, off again at link stop
+PASS: /GANZRAHMEN: whole frame as lookahead only with the TUNE bit, buffer = MTPKT_ETH_MAX
+PASS: speed session only with START flags; an old-style HT element keeps the HT20 path
+PASS: AP's ADDBA ignored without /BA (behaviour as before)
+PASS: Block-Ack work never waits: STA_REC_BA via gQ17NoWait, frames with gDmaNoYield
+PASS: Block Ack needs QoS; receive window 64 (1.0, 96-slot pool); declined status 37
+PASS: reorder: push, timeout (~100 ms), BAR, DELBA drain; reorder storage in the host area
+PASS: STA_REC from the AP's Association Response: VHT TLV, WTBL_HT/VHT, PHY type VHT
+PASS: 40/80 MHz only from HT/VHT Operation, never with /BW20, RLM validated
+PASS: TX A-MPDU only in an active session (TXWI_BA), own SN with SN_VALID
+PASS: STA op SPEED with a fixed 256-byte result; FWLOAD prints it on held links
+PASS: FWLOAD options /VHT /WMM /BA /BATX /BW20 /KOHAERENT /GANZRAHMEN /TURBO (opt-in)
+PASS: 1.0 Test 5: the only caller of the group key reply is the worker (operation 15)
+PASS: 1.0 Test 5: FWLOAD starts the worker after the handover to the driver
+PASS: 1.0 Test 5: worker starts detached (EXEC_BACKGROUND) from its own path with /REKEYD
+PASS: 1.0 Test 5: only one worker: named event semaphore, a second start ends quietly
+PASS: 1.0 Test 5: worker polls every 100 ms (AP repeats the group key message after about 1 s)
+PASS: 1.0 Test 5: /NOREKEYD switches the service off
+PASS: 1.0 Test 7: handles 0..63 are made non-inheritable around DosExecPgm and restored afterwards
+PASS: 1.0 Test 7: the worker prints nothing (it has no standard handles)
+PASS: 1.0 Test 7: idle poll of operation 15 is answered before the link lock
+PASS: 1.0 Test 7: fast path only when nothing is queued: no EAPOL frame, running, persistent
+PASS: 1.0 Test 7: fast path checks magic, version and packet size, sets clock, result 0 and status OK
+PASS: 1.0 Test 7: real work still takes the lock: group key reply, jobs and the end of the worker stay in RekeyWorkOp
+
+R0.9.1 STATIC SUITE: 68 scripts, 0 failed, 3 skipped
+python3 tests/check_r0900_network_stack.py
+PASS: active driver and FWLOAD identify R0.9.1
+PASS: network framework initializes without starting DMA/IRQ
+PASS: native DRV32 build compiles all portable network/control modules
+PASS: host test target builds and runs complete network contract suite
+PASS: NDIS packet ownership retains WAIT_FOR_RELEASE until explicit ReceiveRelease
+PASS: bridge protocol uses validated offsets and opaque tokens, not pointers
+PASS: bridge validates input and output extents independently and rejects unknown flags
+PASS: station/WCID, BA reorder and WMM AC modules are included
+PASS: live network context publishes the complete module API table
+PASS: regulatory gate blocks DFS transmit until CAC
+PASS: NDIS and GenMAC remain explicitly separate from the PCIe hardware core
+PASS: R0.9.1 documentation does not claim a finished NDIS CCT or hardware data path
+R0.9.1 network integration checks: PASS (12 checks)
+python3 tests/check_r091_hotfix_integration.py
+PASS: R0.9.3.0 build-log hotfix, memset source, compile rule and linker inclusion
+./test_memset
+./test_wpa
+PASS: SHA-1("abc") FIPS 180
+PASS: SHA-1 56-byte two-block vector
+PASS: HMAC-SHA1 RFC 2202 case 1
+PASS: PSK = PBKDF2("password", "IEEE") IEEE 802.11 test vector
+PASS: passphrase shorter than 8 characters is refused
+PASS: IEEE 802.11 PRF-512 test vector
+PASS: AES-128 FIPS-197 C.1 encrypt
+PASS: AES-128 decrypt inverts encrypt
+PASS: AES key unwrap RFC 3394 4.1
+PASS: AES key unwrap rejects a corrupted block (IV check)
+PASS: RSN IE: CCMP group/pairwise, PSK AKM
+PASS: PMK for AndroidAPD947 equals Python reference
+PASS: PTK (KCK|KEK|TK) equals Python reference
+PASS: EAPOL msg 2/4 byte-identical to reference (key info 0x010A, SNonce, RSN IE, MIC)
+PASS: msg 3/4 parses: ACK|MIC|Secure|Install|Pairwise|EncData
+PASS: msg 3/4 MIC verifies with KCK
+PASS: tampered msg 3/4 fails the MIC check
+PASS: GTK KDE unwrapped with KEK: key index 1, 16-byte GTK
+PASS: EAPOL msg 4/4 byte-identical to reference (key info 0x030A, MIC)
+PASS: supplicant: msg 1/4 -> msg 2/4 identical to the reference
+PASS: supplicant: replayed msg 1/4 (same replay counter) is rejected
+PASS: supplicant: msg 3/4 -> msg 4/4, TK and GTK (index 1) ready for installation
+PASS: group 1/2: MIC ok, GTK unwrapped (index 2), reply 2/2 built
+PASS: group 2/2 carries a valid MIC and no key data
+PASS: group 1/2 replayed -> refused
+PASS: group 1/2 with a wrong MIC -> refused
+PASS: pairwise frame is not taken as group message
+All WPA tests passed.
+./test_sae
+PASS: SHA-256("abc") FIPS 180-4
+PASS: SHA-256 empty message
+PASS: SHA-256 two-block message
+PASS: HMAC-SHA256 RFC 4231 case 2
+PASS: AES-CMAC RFC 4493 example 1 (0 bytes)
+PASS: AES-CMAC RFC 4493 example 2 (16 bytes)
+PASS: AES-CMAC RFC 4493 example 3 (40 bytes)
+PASS: AES-CMAC RFC 4493 example 4 (64 bytes)
+PASS: KDF-SHA256-384 matches the Python reference
+PASS: key descriptor version per AKM (2->2, 6->3, 8->0)
+PASS: RSN IE AKM 8 with MFPC+MFPR
+PASS: SAE group 19 Commit, KCK, PMK and PMKID = IEEE 802.11-2020 Annex J.10
+PASS: both sides derive the same password element (MAC order independent)
+PASS: Commit frame body: alg 3, seq 1, status 0, group 19, 104 bytes
+PASS: station and simulated AP agree on KCK, PMK and PMKID
+PASS: Confirm (seq 2, send-confirm 1) verified on both sides
+PASS: manipulated Confirm is rejected
+PASS: wrong password: the AP rejects our Confirm
+PASS: reflected own Commit is rejected
+PASS: element not on the curve is rejected
+PASS: scalar 1 (outside 1 < s < r) is rejected
+PASS: other group (20) is rejected
+PASS: random value >= r is refused (caller draws again)
+PASS: anti-clogging token placed after the group
+PASS: H2E: PT/PWE derived from SSID and password
+PASS: H2E PWE (no identifier) matches the Python reference
+PASS: H2E PWE = IEEE 802.11 vector (SSID byteme, identifier psk4internet) inside the self test
+PASS: H2E Commit carries status 126 (SAE_HASH_TO_ELEMENT)
+PASS: H2E: station and AP agree on PMK, Confirm verified
+PASS: SAE state wiped after use
+PASS: AKM 8 message 1/4 -> PTK by KDF-SHA256
+PASS: message 2/4: descriptor 0, AES-CMAC MIC, RSN IE with AKM 8
+PASS: message 3/4: CMAC verified, GTK index 1 unwrapped
+PASS: message 3/4: IGTK (key 4) for PMF extracted
+PASS: message 4/4: secure, descriptor 0, CMAC MIC
+PASS: manipulated message 3/4 fails the CMAC check
+PASS: group message with descriptor 0 is ignored by the WPA2 (version 2) path
+PASS: group key 1/2 -> 2/2 with CMAC (SAE rekey in the driver)
+PASS: replayed group message is rejected
+test_sae: ALL PASS (0 failures)
+./test_lanif
+PASS: dummy adapter first, MT7922 second: lan1
+PASS: empty first slot counts: lan1
+PASS: alone: lan0
+PASS: third slot: lan2
+PASS: case-insensitive, no blanks around '='
+PASS: MT7922 bound only to another protocol: not found
+PASS: blank-separated list
+PASS: listed but not bound: not found
+PASS: missing file: -1
+PASS: fallback lan0 when PROTOCOL.INI cannot be read
+
+lanif: 10 PASS, 0 FAIL
+./test_ip
+PASS: IPv4 header checksum = 0xB861 (RFC 1071 example)
+PASS: DHCPDISCOVER byte-identical to the Python reference (Ethernet/IP/UDP checksum, options)
+PASS: DISCOVER IP header checksum verifies
+PASS: DHCPACK parsed: address, server, mask, router, 2 DNS, lease 3600 s, server MAC (pad option skipped)
+PASS: DHCP reply with a foreign xid is ignored
+PASS: corrupt IPv4 header checksum is rejected
+PASS: DHCPREQUEST with broadcast flag and valid header checksum
+PASS: DHCPREQUEST carries requested IP (50) and server id (54)
+PASS: DHCPRELEASE is unicast from the leased address to the server
+PASS: DHCPREQUEST without address/server is refused
+PASS: ARP request (who has 192.168.43.17) parsed
+PASS: ARP reply addressed to the requester, padded to 60 bytes
+PASS: ICMP echo reply (Python reference) parsed with checksum
+PASS: ICMP echo request: 74 bytes, ICMP and IP checksums verify
+PASS: ICMP payload corruption detected by checksum
+PASS: frame description for the log
+PASS: ARP description
+test_ip: 17 PASS, 0 FAIL
+./test_init
+PASS: Linux EFUSE_BUFFER_MODE request layout and bounds
+./test_bar
+PASS: 1 MiB 64-bit BAR mask
+PASS: 4 GiB 64-bit BAR mask
+PASS: reject zero/unimplemented mask
+PASS: reject invalid BAR attribute bits
+PASS: reject non-power-of-two aperture
+PASS: observed 0xA6000000 base aligned to 1 MiB
+PASS: reject misaligned 1 MiB base
+PASS: 4 GiB alignment requires low dword zero
+./test_ioctl
+PASS: R0.5.6 PCI diagnostic packet is 202 32-bit words
+PASS: R0.5.6 PCI IOCTL version is 19
+PASS: firmware IOCTL transport packet is 7460 bytes
+PASS: firmware IOCTL ABI version is 17
+PASS: firmware IOCTL accepts raw scatter and wait-ready operations
+PASS: PCI read command is 1
+PASS: BAR sizing command is 2
+PASS: RM/map command is retained as 3
+PASS: fixed-register MMIO-read command remains 4
+PASS: DMA initialize command is 5
+PASS: DMA stop command is 6
+PASS: safe DMA address verify command is 7
+PASS: MT7922 Vendor:Device packing
+PASS: ASUS subsystem packing
+PASS: measured BAR0 raw value
+PASS: fixed WFDMA0_GLO_CFG offset
+PASS: fixed WFDMA0_HOST_INT_STA offset
+PASS: PCIe LPCTL uses the fixed BAR0 map at 0xE0010
+PASS: PCIe LPCTL ownership handshake bit definitions
+PASS: all added snapshot offsets fit the 1 MiB BAR0
+PASS: TX/RX ring register blocks are fixed and aligned
+PASS: all TX/RX ring extension controls fit the direct BAR0 window
+PASS: indirect ownership/FW-state registers are outside direct BAR0
+PASS: L1 remap register and aperture are inside BAR0
+PASS: MT7922 descriptor pool size is 71808 bytes
+PASS: RX buffer pool size is 4204544 bytes
+PASS: descriptor plus RX buffer planning total is 4282496 bytes
+./test_core
+PASS: G14 device identified
+PASS: state advances only to PCI matched
+PASS: OEM subsystem retained
+PASS: state string is stable
+PASS: non-MediaTek device not claimed
+PASS: null PCI identity rejected
+./test_match
+PASS: exact ASUS subsystem matches
+PASS: wrong subsystem rejected by exact match
+PASS: other vendor rejected
+PASS: other device rejected
+PASS: MT7922 matched regardless of subsystem
+./test_regs
+PASS: WFDMA0 global config BAR offset is 0xD4208
+PASS: WFDMA0 host interrupt status BAR offset is 0xD4200
+PASS: HOST_INT_STA read is aligned and fits 1 MiB BAR
+PASS: added fixed WFDMA snapshot offsets match upstream map
+PASS: all six snapshot registers are 32-bit aligned and in BAR0
+PASS: register is 32-bit aligned
+PASS: register fits first 1 MiB BAR window
+PASS: MCU status registers use documented offsets
+PASS: all R016 additional offsets are aligned and within BAR0
+PASS: TX enable bit decoding
+PASS: TX busy bit remains clear in sample
+PASS: RX enable bit remains clear in sample
+PASS: RX busy bit decoding
+PASS: TX/RX status masks occupy low nibble only
+PASS: ring queue register blocks have 16-byte stride
+PASS: TX/RX per-ring extension controls match documented offsets
+./test_driver_probe
+PASS: RX probe maps German 2.4-GHz and 5-GHz channels to their separate firmware bands
+PASS: MCU_EVENT_SCAN_DONE EID 0x0d completes firmware scan and recycles RX-WA ring 4
+PASS: unrelated MCU-WA events are recycled without falsely completing scan
+PASS: RX_DATA0/q5 polling receives, copies and validates a synthetic 64-byte DMA frame
+PASS: RX_DATA0 captures ring base/size and CPU/DMA indices before and after receive
+PASS: q4 MCU-WA response evidence is not overwritten by q5 data-ring polling
+PASS: RX_DATA0 completed descriptor is recycled and CPU_IDX doorbell advances
+PASS: RX_DATA0/q5 timeline and recycle counters distinguish received traffic from an idle channel
+PASS: RX_DATA0 timer expiry is distinguished from a spin-guard exhaustion
+PASS: RX_DATA0 fails closed with a distinct timer-arm error
+PASS: RX_DATA0 emergency spin guard is distinct when the OS/2 timer does not fire
+PASS: RX_DATA0 timer-reset failure is distinct after preserving a received frame
+PASS: INIT is silent without /V
+PASS: INIT completes without /V
+PASS: INIT argument pointer is converted from FAR16
+PASS: INIT registers persistent Hardware Manager adapter in RM order D-M-I-A
+PASS: OPEN does not destroy persistent Hardware Manager entry
+PASS: CLOSE does not destroy persistent Hardware Manager entry
+PASS: DEINSTALL releases persistent Hardware Manager entry exactly once
+PASS: Hardware Manager: version 1.2 (from "1.2 GA"), real build date, full revision in description
+PASS: R0.9.9.1 INIT without /NDIS probes PROTOCOL.INI (NdisInit) but registers nothing without a MT7922$ section
+PASS: R0.9.8.0 /V shows the banner without the boot pause
+PASS: /V prints driver name, revision and build date
+PASS: /V prints MT7922 PCI and subsystem IDs
+PASS: /V prints discovered model and PCI location
+PASS: /V INIT leaves PCI command and MMIO untouched
+PASS: /V INIT completes successfully
+PASS: R0.9.8.0 /V does not arm the boot-pause timer at all
+PASS: /V argument is read through FAR16 conversion
+PASS: INIT parses /V when szArgs contains only the argument tail
+PASS: R0.9.8.0 /V:3 shows the banner and waits 96 ticks (3 s) after it
+PASS: /v is accepted case-insensitively
+PASS: /V is recognized among other command-line options
+PASS: /VERBOSE is accepted as an alias
+PASS: /!V disables verbose output
+PASS: NULL FAR16 argument pointer remains quiet and is not converted
+PASS: /V reports missing hardware without failing INIT
+PASS: DMA_VERIFY accepts matching page-by-page CPU physical mappings
+PASS: DMA_VERIFY is hardware-read-only and frees all test pools
+PASS: DMA_VERIFY reports an active AMD-Vi IommuEn bit from live MMIO
+PASS: DMA_VERIFY fails closed when AMD-Vi MMIO cannot be unmapped
+PASS: DMA_VERIFY detects a mismatching RX physical page and fails closed
+PASS: failed DMA_VERIFY still frees every allocation without touching hardware
+PASS: DMA_VERIFY rejects overlapping descriptor and TX physical ranges
+PASS: overlap rejection frees all pools without any PCI/MMIO writes
+PASS: DMA_VERIFY reports a pool-free failure and retains the failed allocation
+PASS: DMA_STOP can release a pool retained after preflight free failure
+PASS: DMA_VERIFY refuses to allocate memory while PCI Bus Master is already enabled
+PASS: read-only PCI IOCTL succeeds
+PASS: read-only PCI IOCTL reports BDF 03:00.0
+PASS: read-only PCI IOCTL reports MT7922 and ASUS IDs
+PASS: read-only PCI capability inventory finds PM/MSI/MSI-X/PCIe
+PASS: MSI/MSI-X controls and PCIe link status are captured
+PASS: MSI 64-bit message address/data are read without enabling MSI
+PASS: PCIe Link Control and Device Control are read-only inventoried
+PASS: read-only PCI IOCTL makes no config writes
+PASS: 64-bit BAR size probe succeeds
+PASS: 1 MiB aperture decoded
+PASS: BARs restored and verified
+PASS: BAR0 and BAR1 original values restored
+PASS: R011 RM/map regression test succeeds
+PASS: RM/map call order remains D-M-I-A-P-U-X
+PASS: RM/map test leaves PCI Command untouched
+PASS: MMIO three-sample command succeeds
+PASS: PCI PM capability is found and D0 confirmed
+PASS: exact WFDMA0_GLO_CFG offset requested
+PASS: three GLO_CFG 32-bit MMIO samples are completed
+PASS: all three GLO_CFG samples contain the same value
+PASS: fixed HOST_INT_STA offset is 0xD4200
+PASS: three HOST_INT_STA 32-bit reads are completed
+PASS: all three HOST_INT_STA samples match the mock status value
+PASS: all six extended one-shot reads completed
+PASS: WFDMA0_RST snapshot matches fake register
+PASS: WFDMA0_BUSY_ENA snapshot matches fake register
+PASS: MCU2HOST_SW_INT_ENA snapshot matches fake register
+PASS: WFDMA0_INT_RX_PRI snapshot matches fake register
+PASS: WFDMA0_INT_TX_PRI snapshot matches fake register
+PASS: WFDMA_EXT_CSR_HIF_MISC snapshot matches fake register
+PASS: MCU_CMD three reads are identical and complete
+PASS: MCU_INT_EVENT three reads are identical and complete
+PASS: all twelve additional config snapshot reads completed
+PASS: RXQ threshold snapshot values match fake registers
+PASS: WFDMA global extended config registers match fake registers
+PASS: all prefetch configuration registers match fake registers
+PASS: WFDMA host interrupt-enable register is read but not modified
+PASS: all twenty-four ring descriptor/index words are captured
+PASS: all fourteen ring extension controls are captured
+PASS: L1 remap TOP access reads ownership and firmware state
+PASS: L1 remap selects TOP using low16=0x1806 and preserves upper bits
+PASS: L1 remap is restored exactly
+PASS: descriptor candidate memory allocation and addresses validate
+PASS: RX buffer candidate memory allocation and ring splits validate
+PASS: descriptor and RX pool candidates are disjoint; full CPU read/write pattern tests pass
+PASS: candidate physical memory is freed before IOCTL returns
+PASS: TOP ownership bits and ring registers are not altered
+PASS: TX/RX low control bits in test value are 0xA
+PASS: PCI Memory Space is enabled only for the access
+PASS: PCI Command is restored and verified
+PASS: Bus Master remains disabled
+PASS: RM claims/map are fully cleaned up
+PASS: MMIO path keeps DRV32 RM order
+PASS: PCI config writes are only the temporary Memory Space enable/restore
+PASS: L1 remap is the only MMIO write (and is restored)
+PASS: all MMIO test registers remain unchanged (no MMIO writes)
+PASS: every new ring/extension MMIO word remains unchanged
+PASS: BAR0 mapped at expected base/size
+PASS: DMA initialize blocks an active AMD-Vi IOMMU from hardware state
+PASS: DMA_VERIFY marks an inaccessible AMD-Vi MMIO window UNKNOWN
+PASS: DMA_VERIFY refuses to infer direct DMA when no IOMMU function is enumerated
+PASS: AMD-Vi capability MMIO Enable=0 is recognized as not started
+PASS: AMD-Vi MMIO base above 4 GiB remains UNKNOWN and fails closed
+PASS: DMA_INITIALIZE repeats address checks on retained pools and rejects a bad RX page
+PASS: DMA address mismatch is rejected before PCI Bus Master is ever enabled
+PASS: DMA rechecks AMD-Vi immediately before Bus Master and aborts if it became active
+PASS: DMA initialize fails closed when PCIe firmware-own LPCTL sync never arrives
+PASS: DMA initialize fails closed when PCIe driver-own LPCTL sync never clears
+PASS: Linux ASIC compatibility rule maps 0x7961 plus HW_BOUND[7] to 0x7920
+PASS: ASIC compatibility test stops WFDMA and restores all resources
+PASS: DMA initialize succeeds in the host MMIO model with AMD-Vi disabled
+PASS: Linux ASIC identification reads CHIPID then REV and restores L1 selector
+PASS: baseline DMA device is quiesced before isolated LPCTL retry tests
+PASS: PCIe LPCTL firmware-own retries once after a missing first acknowledgement
+PASS: firmware-own retry test stops DMA cleanly
+PASS: PCIe LPCTL driver-own retries once after a stale OWN_SYNC acknowledgement
+PASS: driver-own retry test stops DMA cleanly
+PASS: fresh DMA state restored after isolated LPCTL retry tests
+PASS: PCIe LPCTL performs firmware-own then driver-own handshake on direct BAR0 map
+PASS: PCIe LPCTL handshake is complete while TOP_LPCR is still deferred
+PASS: DMA init enables PCI memory+bus master only after setup
+PASS: DMA init snapshot records MT7922 PCI Command 0x0006 on BDF 03:00.0
+PASS: WFDMA logic and DMASHDL reset bits are pulsed before ring start
+PASS: DMASHDL TX scheduler is disabled and direct BAR0 bypass is set
+PASS: DMASHDL bypass uses PCI fixed-map without changing L1 selector
+PASS: PCIe L0s remains unchanged during ring initialization
+PASS: all six WFDMA ring bases and sizes are programmed
+PASS: all 14 MT792x RX/TX prefetch assignments match Linux reference
+PASS: all eight event RX buffers use Linux mt76 RX descriptor format (SD_LEN0 only)
+PASS: RX DMA index remains at zero and CPU index posts n-1
+PASS: MT7922 WFDMA NEED_REINIT latch is set via PCI fixed map
+PASS: TOP driver ownership is deferred until firmware start
+PASS: Connac2 WFSYS reset completed and reset bit is released
+PASS: WFSYS L1 remap selector is restored after reset
+PASS: DMA init retains descriptor, RX and TX pools plus BAR map
+PASS: MCU-WM q17 command IOCTL receives a matched polled RX event
+PASS: first MCU command follows Linux ownership poll even when DRV_OWN is not latched
+PASS: mt76 q17 TX submits, advances DMA_IDX and reclaims descriptor
+PASS: R0.5.1 captures descriptor words and CPU/bus address provenance
+PASS: R0.5.1 captures q17 ring readbacks and post-doorbell DMA_IDX
+PASS: R0.5.1 captures read-only WFDMA and MCU status registers
+PASS: MCU command frame has Connac2 TXD and command payload
+PASS: PATCH_SEM_GET is acknowledged as not-yet-downloaded
+PASS: PATCH_SEM_RELEASE uses op zero and expects release-success code
+PASS: FW_SCATTER uses raw FWDL q16 bytes without MCU TXD
+PASS: FWDL q16 TX descriptor completion and prefetch diagnostics are valid
+PASS: firmware-ready query reports loaded firmware and raw register
+PASS: firmware-ready polling accepts both N9_READY bits
+PASS: missing DMA_IDX advance retains TX_TIMEOUT and queued ownership
+PASS: q17 timeout captures live endpoint PCI and matching upstream bridge status
+PASS: q17 timeout captures live ownership, remap restore and WFDMA fail-state registers
+PASS: DMA stop disables WFDMA and restores PCI Command
+PASS: DMA stop restores the original PCIe L0s policy
+PASS: DMA stop clears six ring bases and releases resources
+PASS: fresh DMA setup for delayed PATCH_FINISH response test
+PASS: Linux mt76 DMA_IDX advance reclaims q17 even without descriptor DMA_DONE writeback
+PASS: PATCH_FINISH survives delayed RX event with cache-safe polling and Linux 3-second deadline
+PASS: delayed PATCH_FINISH test releases DMA resources cleanly
+PASS: fresh DMA setup for 5-GHz SNIFFER and warmstart regression
+PASS: 5-GHz channel-100 probe reaches SNIFFER_ENABLE and records a bounded MCU timeout
+PASS: failed 5-GHz SNIFFER probe quiesces WFDMA before warmstart
+PASS: DMA reinitializes after an aborted 5-GHz sniffer probe without resetting the host fixture
+PASS: Linux-aligned 5-GHz channel-100 path reaches q5 and captures synthetic RX data after warmstart
+PASS: R0.9.1.4 CHIP_CONFIG uses Linux mt76_connac_config: header 0, data_size 0, KeepFullPwr 1 at offset 8
+PASS: SNIFFER_ENABLE uses UNI TLV 0/8 with the primary PHY band index
+PASS: 5-GHz SNIFFER_CONFIG carries ch_band=2 channel=100 and Linux drop_err=1
+PASS: Linux monitor RX filter requests FCSFAIL/control/other-BSS and clears DROP_OTHER_BEACON
+PASS: synthetic channel-100 RX capture stops DMA and releases resources
+PASS: WFSYS recovery permits immediate DMA reinitialization for channel 36
+PASS: Linux-aligned non-DFS 5-GHz channel-36 path reaches q5 and captures synthetic RX data
+PASS: channel-36 monitor configuration uses 5-GHz ch_band=2 with channel 36
+PASS: channel-36 synthetic RX test cleanly stops WFDMA and resets WFSYS
+PASS: fresh DMA initialization clears the monitor-session state
+PASS: R0.9.1.2 first beacon-scan channel: Linux CNM monitor setup once, no CHANNEL_SWITCH
+PASS: R0.9.1.2 second channel retunes via SNIFFER_ENABLE + SNIFFER_CONFIG only (mt7921_change_chanctx)
+PASS: R0.9.1.2 2.4-to-5-GHz transition is a normal Sniffer context retune (band 2, ch 36)
+PASS: R0.9.1.2 same-band 5-GHz retune also reconfigures the Sniffer context (ch 40)
+PASS: legacy flag adds exactly one CHANNEL_SWITCH after SNIFFER_CONFIG
+PASS: q17 forensic compares complete failed channel-56 frame with prior successful channel-40 frame
+PASS: beacon-scan monitor-session test stops WFDMA and releases resources
+PASS: new DMA session re-enters monitor mode and restores one-time setup
+PASS: monitor-session reset regression leaves DMA stopped
+PASS: R0.9.1.2 sweep test starts from a fresh DMA session
+PASS: real G14 channel-36 Beacon (R0.8.9.12 evidence) is available for injection
+PASS: R0.9.9.4 operation 9 completes all 37 channels (2.4 GHz first, 124 after 140, then 149-165)
+PASS: R0.9.1.2 sweep: SET_CHAN_DOMAIN once, SET_RX_PATH once, 37x SNIFFER_ENABLE+CONFIG, no CHANNEL_SWITCH
+PASS: SET_CHAN_DOMAIN payload: DE, bw 0/3/3, 13+24 channels, DFS 52 NO_IR|RADAR, 36 and 149 clear
+PASS: off-channel Beacon heard on 40 is kept as a channel-36 BSS and counted separately
+PASS: unsolicited ring-3 event (fake CE reply) is drained instead of filling the 8-entry ring
+PASS: operation 10 query returns q17/ring telemetry without changing the policy
+PASS: operation 10 rejects a rebase threshold below the safe minimum
+PASS: operation 10 enables the opt-in idle q17 rebase policy
+PASS: idle q17 rebase resets ring 17 to index 0 and later MCU commands still complete
+PASS: R0.9.2.0 operation 12 (station) completes: SNIFFER off, DEV_INFO, BSS_INFO, ROC, 2 frames, cleanup
+PASS: SNIFFER disable is UNI tag 0 len 8 enable 0 (mt7921_mcu_set_sniffer(false))
+PASS: uni_add_dev DEV_INFO: omac 0, tag 0 len 12, own MAC; final call deactivates
+PASS: uni_add_dev BSS_INFO basic: len 32, CONNECTION_INFRA_STA, conn_state 1, bmc/sta wcid 19
+PASS: ROC JOIN acquire: tag 0 len 24, ch 6, band 1 (2.4 GHz), 20 MHz, dbdc auto
+PASS: TXD: TX_BYTES=len+32, CT, ALTX0; long format, wcid 19, 802.11 hdr, hdr_info 12; mgmt subtype 4, FIX_RATE, HTC_VLD
+PASS: TXP: msdu_id token 0x100+slot|VALID (slot 0 reused after TX-free), buf0 = frame behind the TXWI, len0 = frame|LAST
+PASS: ROC grant event, TXS, TX-free token matches and Probe Responses to own MAC are counted
+PASS: operation 12 records are well-formed and cover TXS, TX-free, Probe Response and MCU events
+PASS: TXS/TX-free packets on ring 4 are never treated as coredump or MCU reply
+PASS: operation 12 refuses without a fresh monitor scan (precondition, no TX)
+PASS: operation 12 rejects more than 8 frames per call
+PASS: INJECT variant keeps the sniffer: no DEV_INFO/BSS_INFO/ROC, one frame on TX ring 0
+PASS: R0.9.2.1 /TXBSSID: BSS_INFO basic(BSSID) + RLM before ROC, frame acked via TX-free token (bits 30:16)
+PASS: RLM TLV: tag 2 len 16, ch 6 center 6, 20 MHz, 2 TX / chainmask 3 RX, short_st, HT op 4, band 1
+PASS: op13 START: SNIFFER off, DEV/BSS(BSSID,RLM), STA_REC, ROC, Auth seq2 ok, Assoc ok AID 1, connected
+PASS: Assoc Request carries SSID, legacy rates and the RSN IE (WPA2-PSK CCMP)
+PASS: bmc STA_REC (wcid 19): only WTBL{GENERIC peer=BSSID muar 0xe, RX, HDR_TRANS}
+PASS: op13 EAPOL_RX returns the AP's EAPOL-Key frame unchanged (LLC/SNAP stripped)
+PASS: op13 EAPOL_TX: data ToDS A1=BSSID, LLC/SNAP 888E, AC_BE queue, wcid 1, TXS acked
+PASS: op13 SET_KEY: STA_REC KEY_V2 for wcid 1, CCMP, key id 0, 16-byte TK
+PASS: op13 SET_KEY group: KEY_V2 on the bmc wcid 19 with GTK key index 1
+PASS: R0.9.3.0: PTK+GTK installed -> link UP, keys 3, ROC still active, NDIS model open
+PASS: DATA_TX: Ethernet -> 802.11 Data ToDS+Protected, A1=BSSID A2=STA A3=DA, SNAP 0806, 78 bytes
+PASS: DATA_TX TXWI: TXD3 PROTECT_FRAME (hw CCMP), LMAC AC_BE, wcid 1, data type, ACK via TXS
+PASS: DATA_RX: decrypted unicast (CCMP header stripped by MAC) -> Ethernet DA=STA SA=A3 type 0800
+PASS: DATA_RX: group QoS frame with CCMP header kept -> Ethernet broadcast ARP
+PASS: DATA_RX drops own broadcast echo, FCS-error and undecrypted frames (counted), returns nothing
+PASS: 1.0 Test 2 RX queue holds 94 frames, 2 counted as dropped
+PASS: 94 queued frames delivered in order via ReceiveChain/ReceiveRelease
+PASS: 20 more DATA_TX frames: TX0 slots recycled via TX-free (after one poll), no NDIS slot leak
+PASS: DATA_TX refuses a frame shorter than an Ethernet header
+PASS: ROC_RELEASE: ROC aborted (UNI ROC abort), session and link stay up
+PASS: data still received after ROC release
+PASS: R0.9.4.0 LINK_KEEP: link persistent, OS/2 tick timer armed (1 tick), ROC already free
+PASS: timer service drains the rings without an IOCTL; a tick while the lock is held is skipped
+PASS: STATUS with FLUSH_RX empties the queue and keeps the link
+PASS: persistent link still transmits through the IOCTL path
+PASS: second LINK_KEEP is idempotent (no second timer)
+PASS: R0.9.4.2 NDIS: no [section] with DriverName = MT7922$ -> flagged, CcName stays empty, no station
+PASS: R0.9.4.2 NDIS: list walk from [PROT_MAN] finds [MT7922_NIF] by DriverName (case-insensitive), CcName = section name
+PASS: R0.9.4.2 STATUS without running WFDMA (right after boot) still returns the NDIS state
+PASS: NDIS ProcessParms: NETADDRESS from PROTOCOL.INI sets permanent/current station address
+PASS: R0.9.4.1 NDIS binding diagnostics: section [MT7922_NIF] (list walk), CcName, module ID, NETADDRESS flags in STATUS
+PASS: timer indicates the frame (ReceiveLookahead), protocol copies it with TransferData
+PASS: TransmitChain from inside the indication: gathered, 802.11 protected ToDS, sent
+PASS: indications disabled by the protocol: frame stays queued, counted
+PASS: re-enabled indications deliver the waiting frame
+PASS: R0.9.6.0 default: unicast data keeps the fixed rate (FIX_RATE set)
+PASS: R0.9.6.0 /AUTORATE: TUNE op, unicast data without FIX_RATE and fixed rate, counted
+PASS: R0.9.6.1 RXFILTER: IPv6 and an ARP request for another host dropped, ARP for us kept; own IP learned from TX
+PASS: R0.9.6.0 /AUTORATE:0 restores the fixed rate
+PASS: R0.9.4.3 traffic diagnostics: IPv4/ARP classified, DHCP reply and >256-byte frame counted and captured
+PASS: R0.9.4.4 default ReceiveLookahead order (BytesAvail, FrameSize): 342-byte frame, 256-byte lookahead
+PASS: R0.9.4.4 /NDISLK:ALT swaps the lengths (diagnosis only) and is reported
+PASS: R0.9.4.4 TCP/IP leaves indications off per frame: IndicationComplete re-enables, 3 frames in one tick
+PASS: R0.9.11.0 TCP/IP that re-enables late: one frame per pass, the second waits
+PASS: R0.9.11.0 /NACHMELDEN removed: TCP/IP's send does not deliver the waiting frame (without /NDISEIGEN), TUNE bit 0x20 ignored
+PASS: 1.2 Test 1 TUNE 0x20 = Linux interrupt mask, accepted
+PASS: 1.2 Test 1 TUNE 0x20 switched off again
+PASS: R0.9.12.0 helper REGISTER is refused (rc 4) and opens no semaphore
+PASS: R0.9.12.0 frames left waiting ('gesperrt') never post a semaphore from timer/interrupt context
+PASS: R0.9.12.0 KICK no longer services rings or indicates to TCP/IP at task time
+PASS: R0.9.11.0 LINKINFO: held link, SSID, channel, byte counters, helper off, no lock needed
+PASS: R0.9.11.0 LINKINFO with the wrong size is refused
+PASS: R0.9.12.0 helper UNREGISTER stays harmless
+PASS: R0.9.10.0 latency counters: clock calibrated on the timer tick, RX samples taken, 128 TX0 slots (1.0)
+PASS: R0.9.12.0 switches: /NDISEIGEN = A1+A2, /NDISEIGEN:1 = A1, exact tokens (no /NDISEIGENX, :2 not built)
+PASS: R0.9.12.0 without the switch: level 0, no ReceiveChain, no GetInfo, no GDT selectors
+PASS: R0.9.12.0 /NDISEIGEN: 5 GDT selectors allocated once, mapped over the 128 slots (4 x 28 + 16, each below 64 KiB)
+PASS: R0.9.12.0 A2: two frames by ReceiveChain without copy (one block = whole frame from the slot), TCP/IP holds both
+PASS: R0.9.12.0 A1: GetInfo calibrated once (off 0, on 1 -> mode 1)
+PASS: R0.9.12.0 held frames stay held across timer ticks (slot not reused, not freed)
+PASS: R0.9.12.0 ReceiveRelease frees exactly that slot at once; a second release and a foreign handle are only counted
+PASS: R0.9.12.0 ReceiveChain answered SUCCESS (copied) or refused: slot freed at once, nothing held
+PASS: R0.9.12.0 hold limit: 24 frames lent to TCP/IP, 6 by ReceiveLookahead (counted as fallback), none lost
+PASS: R0.9.12.0 after all releases the pool is whole again: next frame by ReceiveChain
+PASS: R0.9.12.0 A1: TCP/IP still off - the send only asks GetInfo (no TestAndOff), the frame keeps waiting
+PASS: R0.9.12.0 A1: TCP/IP switched on - its next send delivers the waiting frame at once (R0.9.11.0 waited for the timer)
+PASS: R0.9.12.0 A1: a ReceiveRelease also delivers the next waiting frame
+PASS: R0.9.12.0 A1: inverted GetInfo answer recognised (mode 2)
+PASS: R0.9.12.0 A1: constant GetInfo is not trusted (mode 3) - the send falls back to TestAndOff and delivers
+PASS: R0.9.12.0 /NDISEIGEN:1: ReceiveLookahead as before, no ReceiveChain, GetInfo calibrated
+PASS: R0.9.12.0 /NDISEIGEN without GDT selectors: frame by ReceiveLookahead, counted as fallback
+PASS: R0.9.12.0 link down with 2 frames held: counted, nothing held afterwards, the late release is only counted
+PASS: R0.9.12.0 LINKINFO carries the counters for the status window (mode, ReceiveChain, delivered at once, fallback)
+PASS: R0.9.12.0 the next link maps the selectors again (no new allocation)
+PASS: R0.9.12.0 switch off again: ReceiveLookahead only, no ReceiveChain
+PASS: R0.9.9.7 /KOHAERENT: PCIe No-Snoop cleared (DevCtl 0x0801 -> 0x0001), DMA sync without WBINVD
+PASS: R0.9.9.7 /GANZRAHMEN: a 514-byte frame goes to TCP/IP as one lookahead
+PASS: R0.9.9.7 TUNE 0: WBINVD again (default unchanged)
+PASS: 1.2 Test 2: TUNE accepts PINGSPIN (0x40)
+PASS: 1.2 Test 2: echo reply refused, TCP/IP switches on within the limit - delivered inside the interrupt, counted
+PASS: 1.2 Test 2: TCP/IP stays off - limit reached, nothing delivered, frame waits for the timer as before
+PASS: 1.2 Test 2: second retry within 50 ms is not made (rate limit, no flooding of the interrupt)
+PASS: 1.2 Test 2: the waiting reply is delivered by the timer once TCP/IP is on
+PASS: 1.2 Test 2: only echo REPLIES are retried (echo request and other traffic are not)
+PASS: 1.2 Test 2: the 32-ms timer never retries (only the interrupt service does)
+PASS: 1.2 Test 2: TUNE without PINGSPIN - no retry (switch works)
+PASS: R0.9.6.2 FIFO full: frames stay in the data ring (back-pressure), nothing dropped
+PASS: R0.9.6.2 after TCP/IP takes frames again: all 110 delivered (extra rounds within the tick)
+PASS: R0.9.9.8 pool low, FIFO not full: the drain stops at the headroom, frames stay in the ring, nothing dropped
+PASS: R0.9.9.8 slots free again: all 20 frames delivered, no pool or FIFO drop
+PASS: R0.9.7.0 /IRQ: MSI allocated (IRQ 42), handler registered exclusive, PCIe MAC and WFDMA RX-done interrupts enabled
+PASS: R0.9.7.0 interrupt: claimed (return 0), EOI, frames delivered without a timer tick, mask restored
+PASS: R0.9.7.0 interrupt without our status bits: not claimed (return 1), counted as foreign
+PASS: 1.0 Test 5 interrupt: MCU_CMD claimed, MT_MCU_CMD read and written back, WAKE_RX_PCIE counted, mask restored
+PASS: R0.9.8.0 watchdog: RX done pending for 2 ticks without interrupt -> line re-armed (PCIe MAC 0xFF, RX-done mask 7)
+PASS: R0.9.8.0 watchdog: idle link (nothing pending) is not re-armed
+PASS: R0.9.7.0 /IRQ:B swaps the return convention (claimed = 1), no second registration
+PASS: R0.9.7.0 /IRQ:AUS: interrupts masked, a late interrupt is not claimed (convention B kept: 0), timer path unchanged
+PASS: R0.9.8.0 /WACH: KeepFullPwr 1 + PS profile 0 sent on the held link, reported as done
+PASS: op13 HOLD keeps the session without deauth
+PASS: op13 STOP: Deauth (reason 3) sent, AP STA_REC removed, session closed
+PASS: op13 sub-operations refuse without a session
+PASS: R0.9.9.3 START with EXT_AUTH: ROC granted, no Open System auth, stage SAE, session active
+PASS: R0.9.9.3 OP_AUTH Commit: Auth frame alg 3 seq 1 to the BSSID, AP Commit (104 bytes) returned
+PASS: R0.9.9.3 OP_AUTH Confirm: AP Confirm kept from the Commit exchange (seq 2, send-confirm 1, 40 bytes)
+PASS: R0.9.9.3 OP_ASSOC: Assoc Request with RSN AKM 8 + MFPC/MFPR, AID 1, connected (R0.9.9.4: H2E reported in bit 8)
+PASS: R0.9.9.3 SET_KEY IGTK: KEY_V2 (80) on wcid 19, CCMP GTK id 1 + BIP-CMAC-128 IGTK
+PASS: R0.9.9.3 STOP with PMF: deauth sent protected (FC Protected, TXD3 PROTECT_FRAME)
+PASS: R0.9.9.7 Assoc Request: RSN, HT (LDPC, 40 MHz, SGI20/40), VHT, WMM last - built by the driver
+PASS: R0.9.9.7 STA_REC after Assoc: QoS, HT+VHT (PHY 0x38), STA_REC_VHT with the AP's map, WTBL_HT (LDPC, 64K, 4 us) + WTBL_VHT
+PASS: R0.9.9.7 BSS RLM: 80 MHz (CMD_CBW_80MHZ), center 42, SCA
+PASS: R0.9.9.7 SPEED: QoS+HT+VHT+BA+BATX negotiated, AP WMM/HT/VHT/ops seen, 80 MHz, 2 streams
+PASS: R0.9.13.0 Linux parity: BSS_INFO with phymode A|AN|AC (0x31) + UNI_BSS_INFO_QBSS qos=1, SET_EDCA_PARMS sent
+PASS: R0.9.9.7 DATA_TX: QoS Data (26-byte header, TID 0), own SN 0 (SN_VALID), still BA_DISABLE before the session
+PASS: R0.9.9.7 own ADDBA Request after the first data frame: TID 0, immediate, 64 frames, SSN 1
+PASS: R0.9.9.7 AP's ADDBA Response: STA_REC_BA originator TID 0, SSN 1, window 32 sent without waiting
+PASS: R0.9.9.7 QoS data in the session: BA_DISABLE cleared (A-MPDU allowed), SN 1, counted
+PASS: R0.9.9.7 AP's ADDBA Request: STA_REC_BA recipient (SSN 4, window 64 since 1.0), ADDBA Response status 0, dialog 7, 64 frames
+PASS: R0.9.9.7 reorder: SN 5 and 6 held while SN 4 is missing
+PASS: R0.9.9.7 reorder: SN 4 arrives -> 4, 5, 6 delivered in order; repeated 5 dropped as duplicate
+PASS: R0.9.9.7 reorder timeout (~100 ms): SN 9 released without 7/8
+PASS: R0.9.9.7 BlockAckReq (SSN 12): held SN 11 goes up, window moves on
+PASS: R0.9.9.7 DELBA (AP initiator, TID 0): receive session off, STA_REC_BA recipient disabled
+PASS: R0.9.9.7 STOP ends the speed session
+PASS: R0.9.13.0 WLAN 6: /HE + HE router -> HE Capabilities in Assoc, STA_REC_HE + HE_V2, PHY 0x78, phymode 0xB1, HE BSS sent, 802.11ax negotiated
+PASS: R0.9.9.7 default: no HT/WMM element, AP's ADDBA only counted (no answer, no STA_REC_BA)
+PASS: 1.2 GA START: connected, session active
+PASS: 1.2 GA group key installed: link UP, timer service on, ROC released
+PASS: 1.2 GA worker (operation 15) idle: no work
+PASS: R0.9.5.2 rekey keys (KCK|KEK) accepted for the running session
+PASS: R0.9.5.2 encrypted EAPOL after the handshake goes to the EAPOL queue, not to TCP/IP
+PASS: R0.9.5.2 worker answers group 1/2 (2/2 sent encrypted) and installs the new GTK
+PASS: R0.9.5.2 replayed group message refused, link stays up
+PASS: R0.9.5.2 empty RX descriptor skipped and counted, next frame still received
+PASS: R0.9.5.3 16-byte TX-free record on ring 4 goes to the TX status path, not counted as unusable
+PASS: 1.2 GA STOP: deauth sent, session closed
+PASS: R0.9.4.0 NDIS TransmitChain without link: accepted and dropped (no trap, counted)
+PASS: R0.9.3.0: DATA_TX refused after STOP (link down, RX queue flushed)
+PASS: op13 START against a silent AP: 3 auth tries, stage AUTH timeout, cleanup ok
+PASS: R0.9.1.3 coredump during channel-3 dwell aborts the sweep with -50
+PASS: operation 11 journal records the coredump event with ring 4, EID 0xF0 and channel 3
+PASS: operation 11 returns the captured coredump text without the RXD
+PASS: after a firmware assert no further MCU command is submitted to q17
+PASS: R0.9.1.2 sweep test stops WFDMA cleanly
+PASS: R0.9.1 keeps the protected DMA initialization path
+PASS: protected DMA path stops cleanly after baseline check
+PASS: DMA rings initialize without taking TOP ownership early
+PASS: TOP ownership timeout prevents q17 doorbell and reports the cause
+PASS: failed TOP ownership attempt permits safe DMA cleanup
+PASS: DMA initialize fails closed when the bounded PCIe LPCTL timer cannot be armed
+PASS: WFSYS reset fails closed when the OS timer callback never fires
+PASS: WFSYS timeout restores reset release and the original L1 selector
+PASS: device outside D0 is refused
+PASS: D3 refusal makes no RM calls or config writes
+PASS: missing PM capability is refused
+PASS: missing PM capability makes no RM calls
+PASS: pre-enabled PCI memory decode is refused
+PASS: active device refusal makes no writes
+PASS: Memory Space enable failure is reported
+PASS: failed enable leaves/restores PCI Command off
+PASS: failed enable does not read MMIO
+PASS: BAR0 map failure prevents PCI Command write
+PASS: RM resources destroyed after map failure
+PASS: PCI Command restore failure is critical
+PASS: resource claim is retained after restore failure
+PASS: critical restore failure is reported in packet
+PASS: D32FreeMem failure is reported as a critical IOCTL status
+PASS: D32FreeMem failure marks DMA plan incomplete
+PASS: other temporary pool is still freed after one pool free failure
+PASS: Resource Manager and PCI Command cleanup still run after memory free failure
+PASS: R0.9.9.4 DMA restart after an MSI session: invalid INTx line (0xFF) no longer blocks WFDMA
+PASS: 1.1 Test 1 SCAN_ABORT without a running sweep: status OK, result 0 (nothing to end)
+PASS: 1.1 Test 1 recovery stage 2: RX DMA switched off and on again, counted once
+PASS: 1.1 Test 1 recovery stage 3: whole DMA reset in Linux order, rings programmed again, DMA enabled
+PASS: 1.0 Test 5 stall watchdog: receive moving - no event
+PASS: 1.0 Test 5 stall watchdog: 3 s TX ACK without AP frames - one event, not dead yet
+PASS: 1.0 Test 5 stall watchdog: 10 s still frozen - reported dead
+PASS: 1.0 Test 5 stall watchdog: receive back - rescued, dead cleared
+PASS: 1.0 Test 5 stall watchdog: /RXWACHE:0 keeps it quiet
+PASS: 1.1 Test 1 stall watchdog: 4 s without receive asks for stage 2 (RX DMA off/on)
+PASS: 1.1 Test 1 stall watchdog: 7 s asks for stage 3 (whole DMA, Linux order)
+PASS: 1.1 Test 1 stall watchdog: 22 s asks for stage 3 again, still dead
+MT7922 driver host regression: 0 failure(s)
+SKIPPED test_fw (Firmware nicht im Baum, siehe firmware/README_DE.txt)
+./test_connac
+PASS: build Connac2 64-byte TXD plus 12-byte command
+PASS: TXD0 encodes command packet and MCU RX queue
+PASS: frame capacity includes the full Connac2 START_HW_SCAN request
+PASS: TXD1 long command format
+PASS: length and MCU port/q0 fields
+PASS: CID, packet type, queue selector, sequence and H2WM route
+PASS: firmware, CE RX-filter and UNI sniffer command IDs
+PASS: GET_NIC_CAPAB uses CE-CMD CID 0x8a and MCU_Q_SET=1
+PASS: FW-prefixed command retains MCU_Q_NA=3
+PASS: EFUSE_BUFFER_MODE uses EXT_CID 0xed/ext-id 0x21, SET and ACK
+PASS: EFUSE_ACCESS uses EXT_CID 0xed/ext-id 0x01, QUERY and ACK
+PASS: RTS PROTECT_CTRL request matches Linux payload and requires EXT ACK
+PASS: MAC_INIT_CTRL uses EXT command 0x46 with ACK
+PASS: SET_RX_PATH uses EXT command 0x4e and complete 76-byte channel payload
+PASS: CHANNEL_SWITCH uses EXT command 0x08 with ACK
+PASS: RX_FILTER uses CE CID 0x0a and 68-byte SET filter payload
+PASS: UNI SNIFFER enable uses Linux 48-byte TXD and payload at byte 48
+PASS: UNI SNIFFER config uses Linux 48-byte TXD and 2.4-GHz payload
+PASS: R0.9.1.4 CHIP_CONFIG 0xca: 328-byte mt76_connac_config, data_size 0, KeepFullPwr 1 at data[]
+PASS: UNI SNIFFER config carries 5-GHz band 2/channel 100 at Linux offset 48
+PASS: Connac2 set_query selector values match Linux enumeration
+PASS: parse RXD sequence and patch semaphore response code
+PASS: reject response with a different sequence
+PASS: Linux-compatible UNI SNIFFER ACK accepts the 36-byte RXD-only response
+PASS: UNI SNIFFER response parser follows Linux generic RXD/sequence handling
+PASS: UNI SNIFFER response still rejects a different RXD sequence
+PASS: PATCH_SEM_GET success response
+PASS: PATCH_SEM_GET already-loaded response
+PASS: PATCH_SEM_RELEASE success response uses operation zero
+PASS: PATCH_FINISH success response
+PASS: bounded NIC capability TLV parser decodes MAC, PHY and chip capability
+PASS: reject truncated NIC capability TLV payload
+PASS: reject undersized MAC capability TLV
+PASS: reject unreasonable NIC capability element count
+PASS: unknown capability TLV is safely skipped by declared length
+PASS: START_HW_SCAN and CANCEL_HW_SCAN use Connac2 CE command IDs
+PASS: build 1186-byte passive wildcard split-scan request
+PASS: scan request contains exact 32-channel 2.4/5-GHz plan and band IDs
+PASS: START_HW_SCAN is a full-size asynchronous CE SET command on q17
+PASS: CANCEL_HW_SCAN carries original scan sequence in its 4-byte payload
+PASS: reject truncated START_HW_SCAN request storage
+PASS: UNI DEV_INFO_ACTIVE: 4-byte hdr + 12-byte TLV with active and omac_addr
+PASS: DEV_INFO_UPDATE travels as UNI cid 0x01 with the 48-byte UNI TXD
+PASS: UNI BSS_INFO basic TLV (32 B): active, INFRA_STA 0x10001, conn_state 1, bmc/sta wcid
+PASS: BSS_INFO_UPDATE travels as UNI cid 0x02
+PASS: uni_add_bss BSS basic: conn_state !enable = 0, bssid, beacon interval 100, DTIM 1
+PASS: BSS_INFO RLM TLV for 5 GHz channel 36 (band 2)
+PASS: UNI ROC acquire: ch 100 band 2 (5 GHz), 20 MHz, JOIN, maxinterval 3000 ms, dbdc 0xff
+PASS: ROC travels as UNI cid 0x27
+PASS: UNI ROC abort: tag 1 len 12, token, dbdc 0xff
+PASS: 2.4-GHz Probe Request: FC 0x0040, DA/BSSID broadcast, SSID, rates, ext rates
+PASS: mgmt TXWI = Linux connac2 TXD (ALTX0, wcid 19, hdr 802.11/12, bcast, CCK 1M) + hw_txp
+PASS: 5-GHz mgmt TXWI uses OFDM 6M (mode 1, idx 11); pid < FIRST requests no TXS
+PASS: STA_REC(AP): BASIC(INFRA_AP, connect, VER|NEW) PHY RA STATE + WTBL{GENERIC,RX,HDR_TRANS}
+PASS: R0.9.9.2 STA_REC with HT: STA_REC_HT(cap 0x012C), PHY type |HT, A-MPDU 0x17, RA MCS 0-15
+PASS: STA_REC removal: BASIC(disconnect) + empty WTBL RESET_AND_SET
+PASS: Auth frame: Open System, transaction 1
+PASS: EAPOL data frame: ToDS, LLC/SNAP 888E
+PASS: data frames are refused by the management TXWI builder
+PASS: R0.9.6.0 auto-rate TXWI builds
+PASS: R0.9.6.0 unicast IPv4 data: no FIX_RATE, no fixed TX_RATE/BW
+PASS: R0.9.6.0 without the flag: fixed OFDM 6M as before
+PASS: R0.9.6.0 EAPOL keeps the fixed lowest rate
+PASS: R0.9.6.0 multicast data keeps the fixed rate
+PASS: R0.9.6.0 management frames keep the fixed rate
+PASS: R0.9.9.7 rate IEs: RSN, HT (LDPC/40/SGI), VHT before RSNXE, WMM last
+PASS: R0.9.9.7 rate IEs: an HT element from MT7922FWLOAD is not added twice
+PASS: R0.9.9.7 rate IEs: truncated element refused
+PASS: R0.9.9.7 Assoc Request carries the elements at the end
+PASS: R0.9.9.7 peer caps: HT (1 stream), HT op SCB, VHT 80 MHz center 106, WMM parameter element
+PASS: R0.9.9.7 STA_REC_BA recipient: tid 5, ba_en 1<<5, SSN 0x123, window 32
+PASS: R0.9.9.7 STA_REC_BA refuses tid 8 and an unknown type
+PASS: R0.9.9.7 ADDBA Response
+PASS: R0.9.9.7 ADDBA Request (SSN in the starting sequence control)
+PASS: R0.9.9.7 RLM 80 MHz: center 42, CMD_CBW_80MHZ, SCA
+PASS: R0.9.9.7 RLM 40 MHz below (SCB), wrong center refused, back to 20 MHz
+PASS: R0.9.9.7 TXWI: QoS data in a BA session - no BA_DISABLE, SN_VALID 0x0AB, 26-byte header
+PASS: R0.9.9.7 TXWI: without session BA_DISABLE stays, TID 5 in TXD1
+PASS: R0.9.13.0 SET_EDCA_PARMS (CE 0x1D): 44 bytes, to_aci order VI/VO/BE/BK, standard STA EDCA, qos 1
+PASS: R0.9.13.0 BSS_INFO: phymode 0x31 (5 GHz) / 0x0E (2.4 GHz), UNI_BSS_INFO_QBSS appended once
+PASS: R0.9.13.0 Assoc IEs: HE Capabilities (255/35, len 22) after VHT, before WMM: 40/80 MHz 5 GHz, LDPC, MCS 0-11 2SS, 16 us padding
+PASS: R0.9.13.0 AP HE Capabilities/Operation parsed, HE-MCS map limited to 2 streams
+PASS: R0.9.13.0 BSS_INFO HE_BASIC (5): RTS threshold 0x342, PE 4, MCS map; BSS_COLOR (4) enabled, color 5
+PASS: R0.9.13.0 STA_REC with HE builds
+PASS: R0.9.13.0 STA_REC_HE (14, he_cap HTC/BSR/OM/LDPC/STBC/1LTF/NDP, bw_set, pkt_ext 2) + STA_REC_HE_V2 (25), PHY type 0x78
+All Connac2 transport tests passed.
+./test_dma
+MT7922 DMA descriptor and ring tests passed.
+./test_mt76_queue
+PASS: queue init seeds head/tail from hardware DMA_IDX
+PASS: reserve returns Linux mt76 producer head
+PASS: commit advances producer and queued count
+PASS: DMA_IDX is the authoritative reclaim boundary
+PASS: wrap-around is handled without losing queue ownership
+PASS: queue prevents one-slot-empty ring from overrun
+PASS: descriptor control uses SD_LEN0 bits 29:16 and LAST_SEC0
+PASS: descriptor length zero and overflow are rejected
+PASS: invalid hardware DMA_IDX is rejected
+MT76 queue test result: 0 failure(s)
+./test_regmap
+Register map: 18 PASS cases; unsupported/unaligned guards PASS
+./test_rx_parse
+PASS: RXD groups, Beacon/Probe Response, SSID/BSSID/channel (2.4-GHz DS and 5-GHz HT Operation), WPA2-PSK/Enterprise, WPA3-SAE/FT-SAE, WPA2/WPA3 transition, WPA3-Enterprise Suite-B/192, OWE, PMF, ciphers and Group 3/5 RCPI
+./test_netstack
+PASS: interface start -> ready
+PASS: authentication/association/key lifecycle -> connected
+PASS: reject a second authentication while connected
+PASS: deferred worker queue preserves event and payload
+PASS: NDIS model open
+PASS: RX slot acquired
+PASS: ReceiveChain WAIT_FOR_RELEASE holds buffer
+PASS: NDIS close refuses while protocol stack still owns RX buffer
+PASS: ReceiveRelease returns slot and rejects stale duplicate
+PASS: TransmitChain scatter/gather copies and completes owned TX slot
+PASS: station TX builds ToDS data header with AP and station addresses
+PASS: station RX decapsulates FromDS data to Ethernet
+PASS: station TX builds QoS ToDS frame with user priority
+PASS: station RX decapsulates QoS FromDS frame
+PASS: WPA2/CCMP profile validation
+PASS: EAPOL-Key frame length and fixed header parser
+PASS: 16:16/0:32 bridge offset packet validates
+PASS: bridge rejects out-of-range payload
+PASS: bridge checks both input and output extents for bidirectional packets
+PASS: bridge rejects unknown direction flags
+PASS: bridge requires an explicit input or output direction
+PASS: power manager active/idle/wake lifecycle
+PASS: recovery state machine begins with quiesce then DMA stop
+PASS: regulatory gate forbids DFS TX until CAC but permits passive receive
+PASS: regulatory gate permits DFS TX only after CAC completion
+PASS: station table allocates and locates peer WCID
+PASS: station lifecycle advances through auth, association, keys and connected
+PASS: station removal clears WCID entry
+PASS: BA reorder holds out-of-order frame and releases contiguous sequence
+PASS: BA reorder output-capacity failure leaves window and frames unchanged
+PASS: BA reorder retry after NOSPACE returns every previously held frame
+PASS: BA reorder sequence arithmetic wraps cleanly at 4095 to 0
+PASS: BA reorder rejects sequence values outside the forward half-range
+PASS: WMM scheduler prioritizes voice AC and tracks inflight completion
+PASS: network telemetry accumulates TX/RX packets, bytes and retries
+PASS: network framework initializes and publishes all staged subsystem APIs
+PASS: NDIS model close
+PASS: R0.9.3.0 TX: Protected ToDS data, SN left to hardware, IPX uses bridge-tunnel SNAP
+PASS: R0.9.3.0 TX: 802.3 length field (no Ethertype) refused
+PASS: R0.9.3.0 RX: QoS data with HT control and retry flag decapsulated
+PASS: R0.9.3.0 RX: QoS Null frame refused as no-data
+PASS: R0.9.3.0 RX: multicast data accepted (group flag)
+PASS: R0.9.3.0 RX: frame from another BSSID refused
+PASS: R0.9.3.0 RX: ToDS frame (not from the AP) refused
+PASS: R0.9.9.7 reorder: 12 and 14 held, lowest 12
+PASS: R0.9.9.7 BAR SSN 13: 12 released, 14 still held
+PASS: R0.9.9.7 BAR behind the window: nothing
+PASS: R0.9.9.7 timeout release with a 1-slot queue stops early, nothing lost
+PASS: R0.9.9.7 session end drains in order
+PASS: R0.9.9.7 TX: QoS Data, TID 0, SN 0x123, SNAP at 26
+PASS: R0.9.9.7 TX default unchanged: Data, SN from hardware
+R0.9.1/R0.9.3.0 network contract tests: PASS

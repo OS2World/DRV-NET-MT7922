@@ -1,4 +1,3 @@
-/* SPDX-License-Identifier: BSD-2-Clause */
 /* (c) Sigurd Fastenrath - 2026 */
 /* MT7921/MT7922 PCI register translation, ported from Linux mt7921/pci.c. */
 #include "mt7922_regmap.h"

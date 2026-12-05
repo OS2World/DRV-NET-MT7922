@@ -1,4 +1,3 @@
-/* SPDX-License-Identifier: BSD-2-Clause */
 /* (c) Sigurd Fastenrath - 2026 */
 /*
  * MT7922 OS/2 Revision 0.9.2.1.
@@ -112,7 +111,6 @@
 #include "mt7922_packet.h"
 #include "mt7922_ndis.h"
 #include "Dev32ndis.h"   /* DRV32 kit (licensed, from %DRV32KIT%); host tests use a stand-in */
-#include "mt7922_xwlan.h"  /* R0.9.5.0: GenMAC OID layer for XWLAN */
 #include "mt7922_wpa.h"    /* R0.9.5.2: group key handshake in the driver */
 #include "mt7922_agg.h"    /* R0.9.9.7: Block-Ack reorder buffer */
 
@@ -131,7 +129,7 @@ ULONG MtTscLo(void);
 #define MT7922_WFDMA0_HOST_INT_STA_SIZE 4UL
 
 #define MT7922_DRIVER_FILE_NAME     "MT7922.SYS"
-#define MT7922_DRIVER_REVISION_TEXT "1.0 Test 3"
+#define MT7922_DRIVER_REVISION_TEXT "1.2 GA"
 /* R0.9.4.0: real build date (from __DATE__ at compile time, ISO form) */
 static char gBuildDateIso[11] = "0000-00-00";
 #define MT7922_DRIVER_BUILD_DATE    gBuildDateIso
@@ -1679,9 +1677,6 @@ static MT7922_RX_BEACON_INFO gDualBandScanResults[MT7922_SCAN_RESULT_CAPACITY];
 static ULONG gDualBandFirstRawLength;
 static UCHAR gDmaMcuCommandFrame[MT7922_CONNAC_MCU_FRAME_MAX];
 static volatile ULONG gDmaScanDone;
-static ULONG gScanFastDwell;          /* R0.9.5.0: dwell (ms) of a short scan, 0 = normal 1 s */
-static ULONG gScanKeepTable;          /* R0.9.5.2: XWLAN scan: keep the list, abort for a join */
-static ULONG gXwJob;                  /* R0.9.5.1: queued XWLAN job (0 none, 1 scan, 2 join) */
 static volatile ULONG gDmaScanActive;
 
 static ULONG gDualBandScanCount;
@@ -1689,6 +1684,7 @@ static ULONG gDualBandScanCount;
  * summary statistics returned after the operation-9 BSS records. */
 static ULONG gDmaScanFlags;
 static volatile ULONG gDmaSweepActive;
+static volatile ULONG gScanAbort;     /* 1.0 Test 8: set by MT7922_FW_IOCTL_OP_SCAN_ABORT, checked between channels */
 static MT7922_SCAN_CHANNEL_STATS gDmaSweepStats[MT7922_SCAN_STATS_MAX_CHANNELS];
 static ULONG gDmaSweepStatsCount;
 static MT7922_SCAN_SUMMARY gDmaSweepSummary;
@@ -1715,8 +1711,7 @@ static MT7922_TX_PROBE_RESULT gTxProbeResult;
 #define MT7922_HOST_OFF_DATAFRAME (MT7922_HOST_OFF_SLOTS + MT7922_LINK_POOL_SLOTS * sizeof(MTPKT_SLOT))
 #define MT7922_HOST_OFF_REQUEST   ((MT7922_HOST_OFF_DATAFRAME + MT7922_CONNAC_DATA_FRAME_MAX + 15UL) & ~15UL)
 #define MT7922_HOST_OFF_CAPTURE   ((MT7922_HOST_OFF_REQUEST + sizeof(MT7922_STA_REQUEST) + 15UL) & ~15UL)
-#define MT7922_HOST_OFF_RSN       ((MT7922_HOST_OFF_CAPTURE + MT7922_TX_PROBE_CAPTURE_BYTES + 15UL) & ~15UL)
-#define MT7922_HOST_OFF_FIRSTRAW  ((MT7922_HOST_OFF_RSN + MT7922_SCAN_RESULT_CAPACITY * MTXW_RSN_STRIDE + 15UL) & ~15UL)
+#define MT7922_HOST_OFF_FIRSTRAW  ((MT7922_HOST_OFF_CAPTURE + MT7922_TX_PROBE_CAPTURE_BYTES + 15UL) & ~15UL)
 #define MT7922_HOST_OFF_CHPKT     ((MT7922_HOST_OFF_FIRSTRAW + MT7922_FW_IOCTL_MAX_PAYLOAD + 15UL) & ~15UL)
 #define MT7922_HOST_OFF_REKEY     ((MT7922_HOST_OFF_CHPKT + sizeof(MT7922_FW_IOCTL_PACKET) + 15UL) & ~15UL)
 #define MT7922_HOST_REKEY_BYTES   64UL      /* KCK | KEK | replay counter (R0.9.5.2) */
@@ -1793,22 +1788,6 @@ static void DmaRxShortRecord(ULONG ringIndex, ULONG tail, ULONG ctrl, ULONG buff
     DmaTxProbeAux(ringIndex, data, length);
 }
 
-/* R0.9.5.1: per-entry "seen in this XWLAN scan" flags and the AP's RSN IE
- * (host pages, MTXW_RSN_STRIDE bytes per table entry). */
-static UCHAR gBssSeen[MT7922_SCAN_RESULT_CAPACITY];
-static void XwStoreRsn(ULONG idx, const MT7922_RX_BEACON_INFO *info,
-                       const UCHAR *raw, ULONG rawLength)
-{
-    UCHAR *area = DmaHostArea(MT7922_HOST_OFF_RSN);
-    ULONG off;
-    if (area == 0 || idx >= MT7922_SCAN_RESULT_CAPACITY) return;
-    area += idx * MTXW_RSN_STRIDE;
-    area[0] = 0U;
-    off = info->frame_offset + 36UL;
-    if (raw != 0 && rawLength > off)
-        (void)mtxw_extract_rsn(raw + off, rawLength - off, area, MTXW_RSN_STRIDE);
-}
-
 static void DmaDualBandRecordBeacon(const MT7922_RX_BEACON_INFO *info,
                                     const UCHAR *raw, ULONG rawLength)
 {
@@ -1826,50 +1805,17 @@ static void DmaDualBandRecordBeacon(const MT7922_RX_BEACON_INFO *info,
         if (memcmp(gDualBandScanResults[i].bssid, info->bssid, 6U) == 0 &&
             gDualBandScanResults[i].channel == info->channel) {
             duplicate = 1;
-            if (((gScanFastDwell != 0UL || gScanKeepTable != 0UL) && !gBssSeen[i]) ||  /* refresh old entry */
-                (info->signal_valid &&
-                 (!gDualBandScanResults[i].signal_valid ||
-                  info->rssi_dbm > gDualBandScanResults[i].rssi_dbm))) {
+            if (info->signal_valid &&
+                (!gDualBandScanResults[i].signal_valid ||
+                 info->rssi_dbm > gDualBandScanResults[i].rssi_dbm)) {
                 gDualBandScanResults[i] = *info;
-                XwStoreRsn(i, info, raw, rawLength);
             }
-            gBssSeen[i] = 1U;
             break;
         }
     }
     if (!duplicate && gDualBandScanCount < MT7922_SCAN_RESULT_CAPACITY) {
-        gBssSeen[gDualBandScanCount] = 1U;
-        XwStoreRsn(gDualBandScanCount, info, raw, rawLength);
         gDualBandScanResults[gDualBandScanCount++] = *info;
     }
-}
-
-/* R0.9.5.1: after a complete XWLAN scan keep only networks seen again. */
-/* R0.9.5.5: returns 0, or -20 when the sweep saw no network at all. That is
- * a failed sweep, not an empty neighbourhood (G14 R0.9.5.4: after the first
- * session every XWLAN sweep was empty and wiped the list, so the Wireless
- * LAN Monitor had nothing to connect to); the list is then kept. */
-static int XwCompactBss(void)
-{
-    UCHAR *area = DmaHostArea(MT7922_HOST_OFF_RSN);
-    ULONG i, n = 0UL, seen = 0UL;
-    for (i = 0UL; i < gDualBandScanCount && i < MT7922_SCAN_RESULT_CAPACITY; ++i)
-        if (gBssSeen[i]) ++seen;
-    if (seen == 0UL && gDualBandScanCount != 0UL) {
-        for (i = 0UL; i < gDualBandScanCount && i < MT7922_SCAN_RESULT_CAPACITY; ++i) gBssSeen[i] = 1U;
-        return -20;
-    }
-    for (i = 0UL; i < gDualBandScanCount && i < MT7922_SCAN_RESULT_CAPACITY; ++i) {
-        if (!gBssSeen[i]) continue;
-        if (n != i) {
-            gDualBandScanResults[n] = gDualBandScanResults[i];
-            if (area != 0) memcpy(area + n * MTXW_RSN_STRIDE, area + i * MTXW_RSN_STRIDE, MTXW_RSN_STRIDE);
-        }
-        gBssSeen[n] = 1U;
-        ++n;
-    }
-    gDualBandScanCount = n;
-    return 0;
 }
 
 static int DmaEnsureFirmwareOwnership(MT7922_FW_IOCTL_PACKET *diag);
@@ -2429,7 +2375,7 @@ static int DmaWaitMmio(void *bar0Linear, ULONG offset, ULONG mask,
     for (i = 0; i < iterations; ++i) {
         value = DmaMmioRead32(bar0Linear, offset);
         if ((value & mask) == expected) return 1;
-        if ((i & 0x03FFUL) == 0) Dev32Help_Yield();
+        if ((i & 0x03FFUL) == 0 && !gDmaNoYield) Dev32Help_Yield();   /* 1.0 Test 7: not from the timer */
     }
     return 0;
 }
@@ -4249,7 +4195,7 @@ static int DmaPollRxDataEx(MT7922_FW_IOCTL_PACKET *diag, ULONG timeoutMs,
         !gDmaRuntime.dma_address_checked ||
         gDmaRuntime.descriptor_pool == 0 ||
         gDmaRuntime.rx_buffer_pool == 0 ||
-        timeoutMs < ((gScanFastDwell != 0UL) ? 100UL : 1000UL) ||   /* R0.9.5.1 */
+        timeoutMs < 1000UL ||
         timeoutMs > 60000UL) return -1;
 
     ringCount = gDmaRuntime.layout.ring[5].descriptor_count;
@@ -5018,7 +4964,7 @@ typedef struct _MT7922_STA_SESSION {
     /* R0.9.4.0 persistent link: timer service owns the rings between IOCTLs */
     int persistent;
     ULONG svcTicks, svcSkipped, svcErrors;
-    /* R0.9.5.0: SSID of the session (XWLAN status) */
+    /* SSID of the session */
     UCHAR ssid[32];
     ULONG ssidLen;
     /* R0.9.5.2: long-term operation */
@@ -5245,6 +5191,7 @@ static void DmaStaAction(const UCHAR *rxd, const UCHAR *hdr, ULONG avail)
 /* Data frame from the AP (unicast to us or group) after the handshake. */
 /* R0.9.6.1: opt-in receive tuning (STA op TUNE bits 1 and 2) */
 static ULONG gTuneFlags, gOwnIp, gOwnIpValid, gRxFiltered, gRxDropGroupPrio;
+static void DmaPingRxRing(const UCHAR *f, ULONG len);   /* 1.2 Test 1 */
 /* R0.9.6.2: back-pressure - while the link FIFO is full, frames stay in the
    1536-entry data ring instead of being dropped (G14 R0.9.6.0: 1006 drops in
    41046 frames = 2.5 % loss, which alone caps TCP at about 165 KB/s). */
@@ -5345,6 +5292,7 @@ static void DmaStaData(const UCHAR *rxd, const UCHAR *hdr, ULONG avail)
     }
     gSta.lastSeq[g] = seq;
     gSta.lastSeqValid[g] = 1UL;
+    DmaPingRxRing(buf, len);             /* 1.2 Test 1: time until the reply is in the driver */
     if (len >= 18UL && buf[12] == 0x88U && buf[13] == 0x8EU) {
         /* R0.9.5.2: EAPOL after the handshake (group key renewal) goes to the
            EAPOL queue - for wpa_supplicant (OID 0D) or the driver's own rekey */
@@ -5583,7 +5531,7 @@ static void DmaTxProbeAux(ULONG ringIndex, const UCHAR *data, ULONG length)
 static int DmaRxPoolLow(void)
 {
     /* only the big link pool (held link) keeps a headroom; the small static
-     * idle pool (XWLAN/EAPOL before DmaLinkOpen) is never held back */
+     * idle pool (EAPOL before DmaLinkOpen) is never held back */
     if (gNetworkContext.packet_pool.count < MT7922_LINK_POOL_SLOTS) return 0;
     return mtpkt_free_count(&gNetworkContext.packet_pool) <= MT7922_RX_POOL_HEADROOM;
 }
@@ -5787,7 +5735,12 @@ static void DmaTscCalibrate(void);  /* R0.9.10.0 */
 static ULONG gNdisRxCount(void);   /* 1.0 Test 2 */
 static ULONG gNdisRxNotOnCount(void);
 static void DmaRxStallCheck(void);   /* 1.0 Test 3 */
+/* 1.0 Test 7: recovery of a stopped data ring (see DmaRxRecover) */
+static void DmaRxRecover(ULONG stage);
+static ULONG gRxRecoverReq, gRecR2, gRecR3, gRecFail, gRecLast;
+static ULONG gStallIntSta, gStallIntEna, gStallGlo, gStallRing3, gStallRing4, gStallRing5, gStallLpctl;
 static ULONG gLockSkipTimer, gLockSkipIrq, gLockStreak, gLockStreakMax, gLockStreakOwner;
+static ULONG gPingSpinOk, gPingSpinLast;   /* 1.2 Test 2: retry of a refused ICMP echo reply, only inside the interrupt */
 static void DmaLinkTimerCallback(void)
 {
     ULONG bp, before;
@@ -5801,6 +5754,11 @@ static void DmaLinkTimerCallback(void)
         return;
     }
     gLockStreak = 0UL;
+    if (gRxRecoverReq != 0UL) {                   /* 1.0 Test 7: with the link lock held, no send runs */
+        ULONG rq = gRxRecoverReq;
+        gRxRecoverReq = 0UL;
+        DmaRxRecover(rq);
+    }
     bp = gRxBackpressure;
     DmaLinkService();
     LinkUnlock();
@@ -5839,7 +5797,8 @@ static ULONG gMcuCmdIrq, gWakeRx, gWakeRxTick, gMcuCmdErr, gMcuCmdLast;   /* 1.0
 static int DmaWakeOn(void) { return (gIrqMode & MT7922_STA_IRQ_NOWAKE) == 0UL; }
 static ULONG DmaIrqMask(void)
 {
-    return MT7922_INT_RX_DONE_ALL | (DmaWakeOn() ? MT7922_INT_MCU_CMD : 0UL);
+    return MT7922_INT_RX_DONE_ALL | (DmaWakeOn() ? MT7922_INT_MCU_CMD : 0UL) |
+           ((gTuneFlags & MT7922_STA_TUNE_IRQLINUX) != 0UL ? 0x00400010UL : 0UL);   /* 1.2 Test 1 */
 }
 /* read and acknowledge MT_MCU_CMD; returns 1 on WAKE_RX_PCIE */
 static int DmaMcuCmdAck(void *b)
@@ -5886,8 +5845,10 @@ static void DmaLinkIrqService(void)
     LinkUnlock();
     before = gNdisRxCount();
     refused = gNdisRxNotOnCount();
+    gPingSpinOk = 1UL;                            /* 1.2 Test 2: a refused ICMP echo reply may be retried here */
     DmaNdisIndicate();
     DmaLinkMoreRounds(bp);
+    gPingSpinOk = 0UL;
     gSpeed.ulIndIrq += gNdisRxCount() - before;   /* 1.0 Test 2 */
     if (gNdisRxNotOnCount() != refused) ++gSpeed.ulRxRefusedIrq;
 }
@@ -5986,8 +5947,9 @@ static void DmaPcieL1(int off)
     }
     if (id != MT7922_PCI_CAP_ID_PCIE || pos < 0x40U ||
         PciReadConfig(gDmaRuntime.bdf, (UCHAR)(pos + 0x10U), 2, &ctl) != 0) return;
-    if ((ctl & 0x0002U) != 0U)
-        (void)PciWriteConfig(gDmaRuntime.bdf, (UCHAR)(pos + 0x10U), 2, (ULONG)(ctl & ~0x0002U));
+    /* 1.2 Test 1: like Linux "disable_aspm": L0s (bit 0), L1 (bit 1) and clock power management (bit 8) off */
+    if ((ctl & 0x0103U) != 0U)
+        (void)PciWriteConfig(gDmaRuntime.bdf, (UCHAR)(pos + 0x10U), 2, (ULONG)(ctl & ~0x0103U));
     if (PciReadConfig(gDmaRuntime.bdf, (UCHAR)(pos + 0x10U), 2, &after) != 0) after = 0xFFFFU;
     gPcieLnkCtl = (ULONG)ctl | ((ULONG)after << 16) | 0x80000000UL;
 }
@@ -6000,6 +5962,122 @@ static void DmaPcieL1(int off)
  * and MMIO of the interrupt registers here; the drain itself runs under the lock. */
 static ULONG gRxStallEvents, gRxStallRescued, gRxDead, gRxStallSecs;
 static ULONG gRxStallTick, gRxStallAck, gRxStallAp;
+
+/* 1.0 Test 7: state of the DMA engine at the moment the stall is detected (registers only,
+ * no PCI configuration access: this runs from the timer). Shown by /LINKSTAT. */
+static ULONG DmaRingRegs(ULONG base)
+{
+    void *b = gDmaRuntime.bar0_linear;
+    return (DmaMmioRead32(b, base + MT7922_RING_REG_CPU_IDX) & 0xFFFFUL) |
+           (DmaMmioRead32(b, base + MT7922_RING_REG_DMA_IDX) << 16);
+}
+static void DmaStallSnapshot(void)
+{
+    void *b = gDmaRuntime.bar0_linear;
+    if (b == 0) return;
+    gStallIntSta = DmaMmioRead32(b, MT7922_WFDMA0_HOST_INT_STA);
+    gStallIntEna = DmaMmioRead32(b, MT7922_WFDMA0_HOST_INT_ENA);
+    gStallGlo = DmaMmioRead32(b, MT7922_WFDMA0_GLO_CFG);
+    gStallRing3 = DmaRingRegs(MT7922_RX_EVENT0_RING_BASE);
+    gStallRing4 = DmaRingRegs(MT7922_RX_MCU_WA_RING_BASE);
+    gStallRing5 = DmaRingRegs(MT7922_RX_DATA0_RING_BASE);
+    gStallLpctl = DmaMmioRead32(b, MT7922_CONN_ON_LPCTL);
+}
+
+/* 1.0 Test 7: bring a stopped receive ring back, in two steps.
+ *  stage 2: switch the RX DMA engine off and on (GLO_CFG) and write the CPU index of the
+ *           three RX rings again - the part of mt792x_dma_disable()/mt792x_dma_enable() that
+ *           concerns the receive side.
+ *  stage 3: the whole Linux order: stop WFDMA, wait until idle, DMASHDL off + bypass, reset
+ *           (DmaPrepareWfdma = mt792x_dma_disable(dev, true)), rebuild the descriptors, program
+ *           the rings, TX queues from the new indices, prefetch, pointer reset, GLO_CFG, enable
+ *           - the order of mt7921_dma_init() / mt792x_dma_enable(). The firmware keeps running.
+ * Runs from the timer with the link lock held; frames in flight are lost, the link stays up. */
+static void DmaRxRecover(ULONG stage)
+{
+    void *b = gDmaRuntime.bar0_linear;
+    ULONG glo, spin, ok = 1UL;
+    int oldNoYield = gDmaNoYield;
+    if (b == 0 || !gDmaRuntime.running) return;
+    gDmaNoYield = 1;
+    gRecLast = stage;
+    if (stage == 2UL) {
+        glo = DmaMmioRead32(b, MT7922_WFDMA0_GLO_CFG);
+        DmaMmioWrite32(b, MT7922_WFDMA0_GLO_CFG, glo & ~MT7922_WFDMA0_GLO_CFG_RX_DMA_EN);
+        for (spin = 0UL; spin < 20000UL &&
+             (DmaMmioRead32(b, MT7922_WFDMA0_GLO_CFG) & MT7922_WFDMA0_GLO_CFG_RX_DMA_BUSY) != 0UL; ++spin) ;
+        DmaMmioWrite32(b, MT7922_WFDMA0_GLO_CFG, glo | MT7922_WFDMA0_GLO_CFG_RX_DMA_EN);
+        DmaMmioWrite32(b, MT7922_RX_EVENT0_RING_BASE + MT7922_RING_REG_CPU_IDX,
+                       DmaMmioRead32(b, MT7922_RX_EVENT0_RING_BASE + MT7922_RING_REG_CPU_IDX));
+        DmaMmioWrite32(b, MT7922_RX_MCU_WA_RING_BASE + MT7922_RING_REG_CPU_IDX,
+                       DmaMmioRead32(b, MT7922_RX_MCU_WA_RING_BASE + MT7922_RING_REG_CPU_IDX));
+        DmaMmioWrite32(b, MT7922_RX_DATA0_RING_BASE + MT7922_RING_REG_CPU_IDX,
+                       DmaMmioRead32(b, MT7922_RX_DATA0_RING_BASE + MT7922_RING_REG_CPU_IDX));
+        ++gRecR2;
+    } else {
+        MT7922_DMA_LAYOUT *lay = &gDmaRuntime.layout;
+        DmaMmioWrite32(b, MT7922_PCIE_MAC_INT_ENABLE, 0UL);
+        DmaMmioWrite32(b, MT7922_WFDMA0_HOST_INT_ENA, 0UL);
+        if (!DmaPrepareWfdma(b, 0)) ok = 0UL;
+        if (ok && (mt7922_dma_init_descriptors(lay, gDmaRuntime.descriptor_pool, MT7922_DMA_DESC_POOL_BYTES,
+                       gDmaRuntime.rx_buffer_pool, MT7922_DMA_RX_POOL_BYTES) != 0 ||
+                   mt7922_dma_program_rings(lay, gDmaRuntime.dma_address_checked, DmaWrite32Callback, b) != 0 ||
+                   DmaMmioRead32(b, MT7922_RX_DATA0_RING_BASE + MT7922_RING_REG_DESC_BASE) != lay->ring[5].bus_address))
+            ok = 0UL;
+        if (ok && (mt7922_mt76_txq_init(&gDmaRuntime.tx_mcu_queue, lay->ring[2].descriptor_count,
+                       DmaMmioRead32(b, MT7922_TX_MCU_WM_RING_BASE + MT7922_RING_REG_DMA_IDX)) != 0 ||
+                   mt7922_mt76_txq_init(&gDmaRuntime.tx_fwdl_queue, lay->ring[1].descriptor_count,
+                       DmaMmioRead32(b, MT7922_TX_FWDL_RING_BASE + MT7922_RING_REG_DMA_IDX)) != 0 ||
+                   mt7922_mt76_txq_init(&gDmaRuntime.tx_data_queue, lay->ring[0].descriptor_count,
+                       DmaMmioRead32(b, MT7922_TX_BAND0_RING_BASE + MT7922_RING_REG_DMA_IDX)) != 0))
+            ok = 0UL;
+        if (ok) {
+            gDmaRuntime.rx_event_head = MT7922_RX_EVENT_DESC_COUNT - 1UL;
+            gDmaRuntime.rx_event_tail = 0UL;
+            gDmaRuntime.rx_wa_head = lay->ring[4].descriptor_count - 1UL;
+            gDmaRuntime.rx_wa_tail = 0UL;
+            gDmaRuntime.rx_data_head = lay->ring[5].descriptor_count - 1UL;
+            gDmaRuntime.rx_data_tail = 0UL;
+            gDmaRuntime.tx0_slot_busy[0] = gDmaRuntime.tx0_slot_busy[1] = 0UL;
+            gDmaRuntime.tx0_slot_busy[2] = gDmaRuntime.tx0_slot_busy[3] = 0UL;
+            /* mt792x_dma_prefetch(), default profile (same values as the start) */
+            DmaMmioWrite32(b, MT7922_RX_RING0_EXT_CTRL, 0x00000004UL);
+            DmaMmioWrite32(b, MT7922_RX_RING2_EXT_CTRL, 0x00400004UL);
+            DmaMmioWrite32(b, MT7922_RX_RING3_EXT_CTRL, 0x00800004UL);
+            DmaMmioWrite32(b, MT7922_RX_RING4_EXT_CTRL, 0x00C00004UL);
+            DmaMmioWrite32(b, MT7922_RX_RING5_EXT_CTRL, 0x01000004UL);
+            DmaMmioWrite32(b, MT7922_TX_RING0_EXT_CTRL, 0x01400004UL);
+            DmaMmioWrite32(b, MT7922_TX_RING1_EXT_CTRL, 0x01800004UL);
+            DmaMmioWrite32(b, MT7922_TX_RING2_EXT_CTRL, 0x01C00004UL);
+            DmaMmioWrite32(b, MT7922_TX_RING3_EXT_CTRL, 0x02000004UL);
+            DmaMmioWrite32(b, MT7922_TX_RING4_EXT_CTRL, 0x02400004UL);
+            DmaMmioWrite32(b, MT7922_TX_RING5_EXT_CTRL, 0x02800004UL);
+            DmaMmioWrite32(b, MT7922_TX_RING6_EXT_CTRL, 0x02C00004UL);
+            DmaMmioWrite32(b, MT7922_TX_RING16_EXT_CTRL, 0x03400004UL);
+            DmaMmioWrite32(b, MT7922_TX_RING17_EXT_CTRL, 0x03800004UL);
+            DmaMmioWrite32(b, MT7922_WFDMA0_RST_DTX_PTR, MT7922_WFDMA0_RST_DTX_PTR_ALL);
+            DmaMmioWrite32(b, MT7922_WFDMA0_PRI_DLY_INT_CFG0, 0UL);
+            glo = DmaMmioRead32(b, MT7922_WFDMA0_GLO_CFG);
+            glo = (glo & ~MT7922_WFDMA0_GLO_CFG_INIT_MASK) | MT7922_WFDMA0_GLO_CFG_INIT_VALUE;
+            glo &= ~MT7922_WFDMA0_PCI_DMA_ENABLE_MASK;
+            DmaMmioWrite32(b, MT7922_WFDMA0_GLO_CFG, glo);
+            DevWbinvd();
+            DevMfence();
+        }
+        /* enable in any case: a failed reset must not leave the DMA off */
+        glo = DmaMmioRead32(b, MT7922_WFDMA0_GLO_CFG);
+        DmaMmioWrite32(b, MT7922_WFDMA0_GLO_CFG, glo | MT7922_WFDMA0_PCI_DMA_ENABLE_MASK);
+        if (ok) {
+            glo = DmaMmioRead32(b, MT7922_WFDMA_DUMMY_CR);
+            DmaMmioWrite32(b, MT7922_WFDMA_DUMMY_CR, glo | MT7922_WFDMA_NEED_REINIT);
+            ++gRecR3;
+        } else ++gRecFail;
+    }
+    gDmaNoYield = oldNoYield;
+    DmaIrqRearm();
+    gRxForceDrain = 1UL;
+}
+
 static void DmaRxStallCheck(void)
 {
     ULONG ap, ack;
@@ -6015,11 +6093,14 @@ static void DmaRxStallCheck(void)
         gRxDead = 0UL;
     } else if (ack != gRxStallAck) {
         ++gRxStallSecs;
-        if (gRxStallSecs == 3UL) ++gRxStallEvents;
+        if (gRxStallSecs == 3UL) { ++gRxStallEvents; DmaStallSnapshot(); }      /* 1.0 Test 7 */
         if (gRxStallSecs == 3UL || gRxStallSecs == 6UL) {
             DmaIrqRearm();
             gRxForceDrain = 1UL;
         }
+        if (gRxStallSecs == 4UL) gRxRecoverReq = 2UL;                          /* RX DMA off/on */
+        if (gRxStallSecs == 7UL || gRxStallSecs == 22UL || gRxStallSecs == 37UL)
+            gRxRecoverReq = 3UL;                                               /* Linux order, whole DMA */
         if (gRxStallSecs >= 10UL) gRxDead = 1UL;
     }
     gRxStallAp = ap;
@@ -6209,6 +6290,51 @@ static void DmaLatSample(ULONG stamp, MT7922_U32 *cnt, MT7922_U32 *sum, MT7922_U
 }
 /* R0.9.6.0: opt-in rate adaptation for unicast data from NDIS (STA op TUNE) */
 static ULONG gTxAutoRate, gTxAutoRateNow, gTxAutoRateFrames, gNdisIndMaxTick;
+/* 1.0 Test 7: round trip of an ICMP echo as the driver sees it - from the send of the request
+ * to the receive of its reply (same id and sequence). Tells whether the ~30 ms of "ping" are
+ * below the driver (firmware, air, router) or above it (TCP/IP, NDIS). */
+static ULONG gPingKey, gPingStamp, gPingRingSeen;
+static void DmaPingTx(const UCHAR *f, ULONG len)
+{
+    ULONG ihl;
+    if (len < 42UL || f[12] != 0x08U || f[13] != 0x00U || f[23] != 1U) return;
+    ihl = (ULONG)(f[14] & 0x0FU) * 4UL;
+    if (len < 14UL + ihl + 8UL || f[14UL + ihl] != 8U) return;
+    gPingKey = ((ULONG)f[14UL + ihl + 4UL] << 24) | ((ULONG)f[14UL + ihl + 5UL] << 16) |
+               ((ULONG)f[14UL + ihl + 6UL] << 8) | f[14UL + ihl + 7UL];
+    if (gPingKey == 0UL) gPingKey = 1UL;
+    gPingStamp = MtTscLo();
+    gPingRingSeen = 0UL;
+}
+/* 1.2 Test 1: first sight of the reply in the driver (receive queue, before NDIS) */
+static void DmaPingRxRing(const UCHAR *f, ULONG len)
+{
+    ULONG ihl, key;
+    if (gPingKey == 0UL || gPingRingSeen != 0UL || len < 42UL || f[12] != 0x08U || f[13] != 0x00U || f[23] != 1U) return;
+    ihl = (ULONG)(f[14] & 0x0FU) * 4UL;
+    if (len < 14UL + ihl + 8UL || f[14UL + ihl] != 0U) return;
+    key = ((ULONG)f[14UL + ihl + 4UL] << 24) | ((ULONG)f[14UL + ihl + 5UL] << 16) |
+          ((ULONG)f[14UL + ihl + 6UL] << 8) | f[14UL + ihl + 7UL];
+    if (key == 0UL) key = 1UL;
+    if (key != gPingKey) return;
+    gPingRingSeen = 1UL;
+    DmaLatSample(gPingStamp, &gSpeed.ulPingRingCount, &gSpeed.ulPingRingSum, &gSpeed.ulPingRingMax);
+    if (gTscPerTenthMs != 0UL && (MtTscLo() - gPingStamp) / gTscPerTenthMs >= 100UL) ++gSpeed.ulPingRingOver;
+}
+static void DmaPingRx(const UCHAR *f, ULONG len)
+{
+    ULONG ihl, key;
+    if (gPingKey == 0UL || len < 42UL || f[12] != 0x08U || f[13] != 0x00U || f[23] != 1U) return;
+    ihl = (ULONG)(f[14] & 0x0FU) * 4UL;
+    if (len < 14UL + ihl + 8UL || f[14UL + ihl] != 0U) return;
+    key = ((ULONG)f[14UL + ihl + 4UL] << 24) | ((ULONG)f[14UL + ihl + 5UL] << 16) |
+          ((ULONG)f[14UL + ihl + 6UL] << 8) | f[14UL + ihl + 7UL];
+    if (key == 0UL) key = 1UL;
+    if (key != gPingKey) return;
+    gPingKey = 0UL;
+    DmaLatSample(gPingStamp, &gSpeed.ulPingCount, &gSpeed.ulPingSum, &gSpeed.ulPingMax);
+    if (gTscPerTenthMs != 0UL && (MtTscLo() - gPingStamp) / gTscPerTenthMs >= 100UL) ++gSpeed.ulPingOver;
+}
 static ULONG gTxWiExtraNow;   /* R0.9.9.7: MT7922_CONNAC_TXWI_BA/SN for the next TX0 frame */
 static void DmaTx0TokenFreed(ULONG token)
 {
@@ -7363,20 +7489,9 @@ static struct ModCfg *NdisFindOwnModule(struct ModCfg *head);
 #define MT7922_NDIS_LOOKAHEAD 256UL
 static int gNdisEnabled;               /* /NDIS on the DEVICE= line (or R0.9.9.1 automatic) */
 static int gNdisAuto;                  /* R0.9.9.1: no /NDIS, no /NONDIS -> try PROTOCOL.INI */
-/* R0.9.5.0: XWLAN (GenMAC-compatible interface, device WRND32$, IOCTL 0x99) */
-static int gXwlanEnabled;              /* /XWLAN on the DEVICE= line */
-static int gXwlanReady;                /* MT7922FWLOAD /XWLANINIT finished (firmware + MAC) */
-static MTXW_STATE gXw;
-static ULONG gXwIoctlBad, gXwIoctlOk;
-static ULONG gXwFailIo, gXwFailParmLen, gXwGetFullBuffer;   /* R0.9.5.6 */
-static UCHAR gXwMac[6];
-static void XwFillResult(void);
-static USHORT XwReadyOp(MT7922_FW_IOCTL_PACKET *p);
-static void XwClockStop(void);
-static USHORT XwWorkOp(MT7922_FW_IOCTL_PACKET *p);
-static int XwRekeyStep(void);
+static USHORT RekeyWorkOp(MT7922_FW_IOCTL_PACKET *p);
+static int RekeyStep(void);
 static volatile int gLinkLockLong;     /* R0.9.5.1: an IOCTL that may take seconds holds the lock */
-static void XwFindLanNumber(struct ModCfg *head, struct ModCfg *own);
 static int gNdisRegistered;
 static int gNdisOpened;
 static int gNdisStationSet;
@@ -7605,7 +7720,7 @@ static int NdisHex(char c)
     return -1;
 }
 
-/* NETADDRESS = "001122334455" (12 hex digits; quotes, ':' and '-' ignored) */
+/* NETADDRESS = "AABBCCDDEEFF" (12 hex digits; quotes, ':' and '-' ignored) */
 static int NdisParseMac(const char *s, UCHAR mac[6])
 {
     ULONG n = 0UL;
@@ -7707,8 +7822,7 @@ static struct ModCfg *NdisFindOwnModule(struct ModCfg *head)
     ULONG n;
     for (n = 0UL; m != 0 && n < 64UL; ++n) {
         struct KeywordEntry *ke = FindKey(m, "DRIVERNAME");
-        if (ke != 0 && (NdisNameIs(GetConfigString(ke), MT7922_NDIS_DRIVERNAME) ||
-                        NdisNameIs(GetConfigString(ke), "WRND32$"))) return m;   /* R0.9.5.0 */
+        if (ke != 0 && NdisNameIs(GetConfigString(ke), MT7922_NDIS_DRIVERNAME)) return m;
         if (m->NextModCfg == 0) break;
         m = (struct ModCfg *)Far16ToFlat((void FAR16DATA *)m->NextModCfg);
     }
@@ -7763,7 +7877,6 @@ int MT7922_NDISCALL NdisDriverProcessParms(struct ModCfg *pConfig)
         gNdisModName[i] = 0;
         return 0;
     }
-    XwFindLanNumber(pConfig, mod);                  /* R0.9.5.0: lanN for XWLAN */
     pConfig = mod;
     for (i = 0UL; i < 15UL && pConfig->ModName[i] != 0; ++i) {
         gNdisModName[i] = pConfig->ModName[i];
@@ -7896,6 +8009,7 @@ int MT7922_NDISCALL NdisDriverStartXmit(struct TxBufDesc *pDsc, ULONG ProtID_Req
     if (rc == 0) DmaLearnOwnIp(buf, total);          /* R0.9.6.1 */
     if (rc == 0) {
         int dhcp, cls = NdisClassify(buf, total, 1, &dhcp);
+        if (cls == 2) DmaPingTx(buf, total);                 /* 1.0 Test 7 */
         if (cls == 1) ++gStaResult.ulNdisTxArp; else if (cls == 2) ++gStaResult.ulNdisTxIp4;
         else ++gStaResult.ulNdisTxOther;
         if (dhcp) {
@@ -7943,6 +8057,50 @@ int MT7922_NDISCALL NdisDriverStartXmit(struct TxBufDesc *pDsc, ULONG ProtID_Req
 static ULONG gHelperSem, gHelperOn, gHelperPosted, gHelperWakes;   /* R0.9.12.0: helper refused, kept for LINKINFO */
 /* R0.9.12.0: DmaHelperWake removed (posted the semaphore from interrupt/timer context) */
 
+/* 1.2 Test 2: ping problem (~21 ms here, ~3 ms on Linux). Measured at the G14: the reply is in the receive
+ * queue after 1.7 ms, but OS/2 TCP/IP still has its indications switched off, so the frame waited for the
+ * next 32-ms timer tick. Linux has no such gate: IRQ -> tasklet -> NAPI hands the frame over at once
+ * (mt792x_irq_handler / mt792x_irq_tasklet / mt792x_poll_rx, no timer between). Here: when the first frame in
+ * the queue is an ICMP echo reply and TCP/IP refuses, ask again for a short, bounded time inside the interrupt
+ * (TSC based, 0.5 ms or 2 ms, at most once per 50 ms, never outside the interrupt service). If TCP/IP does not
+ * switch on in time the frame waits for the timer exactly as before. Ask-only: TestAndOff is the call the
+ * normal path makes anyway. Switch off: TUNE bits PINGSPIN/PINGSPIN2 clear (/PINGSPIN:0 in MT7922FWLOAD). */
+static int DmaPingSpin(void)
+{
+    ULONG token, idx, len, ihl, t0, now, cap, per;
+    MTPKT_SLOT *slot;
+    const UCHAR *f;
+    if ((gTuneFlags & (MT7922_STA_TUNE_PINGSPIN | MT7922_STA_TUNE_PINGSPIN2)) == 0UL || gPingSpinOk == 0UL) return 0;
+    per = gTscPerTenthMs;
+    if (per == 0UL || gSta.rxCount == 0UL) return 0;
+    t0 = MtTscLo();
+    if (gPingSpinLast != 0UL && (t0 - gPingSpinLast) < per * 500UL) return 0;
+    token = gSta.rxFifo[gSta.rxHead];
+    idx = token & 0xFFFFUL;
+    if (idx >= MT7922_LINK_POOL_SLOTS) return 0;
+    slot = &((MTPKT_SLOT *)DmaHostArea(MT7922_HOST_OFF_SLOTS))[idx];
+    len = slot->length;
+    f = slot->data;
+    if (len < 42UL || len > MTPKT_ETH_MAX || f[12] != 0x08U || f[13] != 0x00U || f[23] != 1U) return 0;
+    ihl = (ULONG)(f[14] & 0x0FU) * 4UL;
+    if (len < 14UL + ihl + 8UL || f[14UL + ihl] != 0U) return 0;     /* echo reply only */
+    cap = ((gTuneFlags & MT7922_STA_TUNE_PINGSPIN2) != 0UL) ? per * 20UL : per * 5UL;
+    ++gSpeed.ulPingSpinTry;
+    do {
+        if (NdisIndicationsTestAndOff()) {
+            now = MtTscLo();
+            ++gSpeed.ulPingSpinOk;
+            gSpeed.ulPingSpinSum += (now - t0) / (per / 10UL + 1UL);
+            gPingSpinLast = now;
+            return 1;
+        }
+        now = MtTscLo();
+    } while (now - t0 < cap);
+    ++gSpeed.ulPingSpinFail;
+    gPingSpinLast = now;
+    return 0;
+}
+
 /* Timer context, link lock NOT held: hand queued frames to the protocol. */
 static void DmaNdisIndicate(void)
 {
@@ -7968,11 +8126,14 @@ static void DmaNdisIndicate(void)
             /* R0.9.4.4: OS/2 TCP/IP leaves indications off after each frame and
                re-enables them in its IndicationComplete handler (G14: one frame
                per tick). Complete what was indicated so far and retry once. */
-            if (pendingComplete == 0UL) { ++gNdisRxNotOn; refused = 1; break; }
-            (void)NdisIndicationsComplete();
-            pendingComplete = 0UL;
-            ++gNdisCompleteEarly;
-            if (!NdisIndicationsTestAndOff()) { ++gNdisRxNotOn; refused = 1; break; }
+            if (pendingComplete == 0UL) {
+                if (!DmaPingSpin()) { ++gNdisRxNotOn; refused = 1; break; }   /* 1.2 GA */
+            } else {
+                (void)NdisIndicationsComplete();
+                pendingComplete = 0UL;
+                ++gNdisCompleteEarly;
+                if (!NdisIndicationsTestAndOff()) { ++gNdisRxNotOn; refused = 1; break; }
+            }
         }
         if (gEigenLevel != 0UL && gEigenInfoMode == 0UL) EigenCalibrate();   /* R0.9.12.0 A1 */
         if (!LinkTryLock()) { (void)NdisIndicationsOn(); break; }
@@ -8011,6 +8172,7 @@ static void DmaNdisIndicate(void)
         gNdisCurLen = len;
         {
             int dhcp, cls = NdisClassify(slot->data, len, 0, &dhcp);
+            if (cls == 2) DmaPingRx(slot->data, len);        /* 1.0 Test 7 */
             if (cls == 1) ++gStaResult.ulNdisRxArp; else if (cls == 2) ++gStaResult.ulNdisRxIp4;
             else if (cls == 3) ++gStaResult.ulNdisRxIp6; else ++gStaResult.ulNdisRxOther;
             if (dhcp) {
@@ -8115,6 +8277,11 @@ static void DmaSpeedFill(void)
     gSpeed.ulIrqFlags = gIrqMode;
     gSpeed.ulPcieLnkCtl = gPcieLnkCtl;
     gSpeed.ulRing5Tail = gDmaRuntime.rx_data_tail;
+    gSpeed.ulStallIntSta = gStallIntSta; gSpeed.ulStallIntEna = gStallIntEna;      /* 1.0 Test 7 */
+    gSpeed.ulStallGlo = gStallGlo; gSpeed.ulStallRing3 = gStallRing3;
+    gSpeed.ulStallRing4 = gStallRing4; gSpeed.ulStallRing5 = gStallRing5;
+    gSpeed.ulStallLpctl = gStallLpctl;
+    gSpeed.ulRecover = (gRecR2 & 0xFFUL) | ((gRecR3 & 0xFFUL) << 8) | ((gRecFail & 0xFFUL) << 16) | ((gRecLast & 0xFFUL) << 24);
 #ifndef MT7922_HOST_TEST
     if (gDmaRuntime.running && gDmaRuntime.bar0_linear != 0) {
         gSpeed.ulRing5Cpu = DmaMmioRead32(gDmaRuntime.bar0_linear,
@@ -8188,7 +8355,7 @@ static int DmaRunSta(MT7922_FW_IOCTL_PACKET *p)
     sub = p->ulFwCommand;
     if (sub == MT7922_STA_OP_LAST_JOIN) {
         /* R0.9.5.3: details of the last START (auth/assoc, ROC, frames,
-           captured records) - also for joins made by XWLAN or /GMCONNECT */
+           captured records) */
         UCHAR *lj = DmaHostArea(MT7922_HOST_OFF_LASTJOIN);
         if (lj == 0 || gLastJoinLength == 0UL) return -9;
         memcpy(p->payload, lj, gLastJoinLength);
@@ -8236,7 +8403,7 @@ static int DmaRunSta(MT7922_FW_IOCTL_PACKET *p)
                         gSta.ownMac, gSta.bssid, rq->data, rq->ulDataLength, &flen);
             if (rc == 0) rc = DmaStaSubmit(gTxProbeFrame, flen, 1UL /* AC01 = BE */);
             if (rc == 0 && (rq->ulFlags & MT7922_STA_FLAG_NO_WAIT) == 0UL)
-                rc = DmaStaWait(200UL, 0);     /* XWLAN: the timer service collects the TX status */
+                rc = DmaStaWait(200UL, 0);     /* the timer service collects the TX status */
             DmaStaStage(MT7922_STA_STAGE_EAPOL, rc);
         } else if (sub == MT7922_STA_OP_AUTH) {                 /* R0.9.9.3 SAE */
             rc = DmaStaAuthStep(rq, p->payload + sizeof(gTxProbeResult) + sizeof(gStaResult), &extra);
@@ -8294,8 +8461,11 @@ static int DmaRunSta(MT7922_FW_IOCTL_PACKET *p)
             /* R0.9.6.0: ulFlags bit 0 = rate adaptation for unicast data (opt-in) */
             gTuneFlags = rq->ulFlags & (MT7922_STA_TUNE_AUTORATE | MT7922_STA_TUNE_RXFILTER |
                                          MT7922_STA_TUNE_UCPRIO |   /* R0.9.6.1 */
-                                         MT7922_STA_TUNE_COHERENT | MT7922_STA_TUNE_FULLLOOK);
-            /* R0.9.11.0: bit 0x20 (/NACHMELDEN, R0.9.10.0) removed - no effect on the G14 */
+                                         MT7922_STA_TUNE_COHERENT | MT7922_STA_TUNE_FULLLOOK |
+                                         MT7922_STA_TUNE_IRQLINUX |   /* 1.2 Test 1 (bit 0x20 was /NACHMELDEN until R0.9.11.0) */
+                                         MT7922_STA_TUNE_PINGSPIN | MT7922_STA_TUNE_PINGSPIN2);   /* 1.2 GA */
+            if (gIrqActive && gDmaRuntime.bar0_linear != 0)          /* 1.2 Test 1: new mask at once */
+                DmaMmioWrite32(gDmaRuntime.bar0_linear, MT7922_WFDMA0_HOST_INT_ENA, DmaIrqMask());
             gTxAutoRate = (gTuneFlags & MT7922_STA_TUNE_AUTORATE) ? 1UL : 0UL;
             rc = 0;
             if ((gTuneFlags & MT7922_STA_TUNE_COHERENT) != 0UL) {   /* R0.9.9.7 */
@@ -8466,7 +8636,26 @@ static void NdisFillResult(void)
     memcpy(gStaResult.ndisModName, gNdisModName, 16U);
     memcpy(gStaResult.ndisCcName, gNdisCcName, 16U);
     gStaResult.ulNdisModuleId = AdapterCC.CcModuleID;
-    XwFillResult();
+    /* receive ring problems, group key renewal, link loss, timer */
+    gStaResult.ulRxBadTotal = gRxBadCount[0];
+    gStaResult.ulRxBadAddr = gRxBadCount[1];
+    gStaResult.ulRxBadLength = gRxBadCount[2];
+    gStaResult.ulRxBadIndex = gRxBadCount[3];
+    memcpy(gStaResult.ulRxBadFirst, gRxBadFirst, sizeof(gRxBadFirst));
+    {
+        UCHAR *rk = DmaHostArea(MT7922_HOST_OFF_REKEY);
+        gStaResult.ulRekeyArmed = (rk != 0 && rk[56] != 0U) ? 1UL : 0UL;
+    }
+    gStaResult.ulRekeyEapolRx = gSta.rekeyEapolRx;
+    gStaResult.ulRekeyOk = gSta.rekeyOk;
+    gStaResult.ulRekeyErrors = gSta.rekeyErrors;
+    gStaResult.ulRekeyLastRc = gSta.rekeyLastRc;
+    gStaResult.ulLinkLost = gSta.lost;
+    gStaResult.ulLinkLostEvents = gSta.lostEvents;
+    gStaResult.ulTxFailRun = gSta.failRun;
+    gStaResult.ulTimerArmFails = gTimerArmFails;
+    gStaResult.ulTimerArmFailsStart = gTimerArmFailsStart;
+    gStaResult.ulTimerPersistent = gSta.persistent ? 1UL : 0UL;
 }
 
 static int DmaRunRxProbe(MT7922_FW_IOCTL_PACKET *diag, ULONG channel,
@@ -8484,7 +8673,7 @@ static int DmaRunRxProbe(MT7922_FW_IOCTL_PACKET *diag, ULONG channel,
 
     channelBand = DmaRxProbeChannelBand(channel);
     if (diag == 0 || channelBand < 0 ||
-        timeoutMs < ((gScanFastDwell != 0UL) ? 100UL : 1000UL) || timeoutMs > 60000UL) return -1;
+        timeoutMs < 1000UL || timeoutMs > 60000UL) return -1;
     diag->ulRxProbeStage = MT7922_RX_PROBE_STAGE_OWNERSHIP;
     diag->ulRxProbeChannel = channel;
     diag->ulRxProbeLastCommand = 0UL;
@@ -8706,8 +8895,7 @@ static int DmaRunDualBandScan(MT7922_FW_IOCTL_PACKET *diag, ULONG scanTimeoutMs)
     MT7922_SCAN_CHANNEL_STATS *stats;
     int rc;
 
-    if (gScanFastDwell == 0UL && gScanKeepTable == 0UL &&
-        (diag == 0 || scanTimeoutMs < 5000UL || scanTimeoutMs > 60000UL))
+    if (diag == 0 || scanTimeoutMs < 5000UL || scanTimeoutMs > 60000UL)
         return -1;
     if (DmaHostArea(0) == 0) return -9;      /* R0.9.5.2: workspace in the host pages */
     flags = (diag != 0) ? diag->ulFwCommand : 0UL;
@@ -8729,14 +8917,10 @@ static int DmaRunDualBandScan(MT7922_FW_IOCTL_PACKET *diag, ULONG scanTimeoutMs)
         for (i = 0UL; i < 24UL; ++i) plan[planCount++] = channels5[i];
     }
     dwellMs = 1000UL;
-    if (gScanFastDwell != 0UL) dwellMs = gScanFastDwell;          /* R0.9.5.0: XWLAN scan */
     if ((flags & MT7922_SCAN_FLAG_ONE_CHANNEL) != 0UL) dwellMs = 1500UL;  /* 1.0 Test 2: >= 10 beacons */
     gDmaScanFlags = flags;
-    if (gScanFastDwell == 0UL && gScanKeepTable == 0UL) {
-        memset(gDualBandScanResults, 0, sizeof(gDualBandScanResults));
-        gDualBandScanCount = 0UL;
-    }
-    memset(gBssSeen, 0, sizeof(gBssSeen));          /* R0.9.5.1: XWLAN scans keep the list */
+    memset(gDualBandScanResults, 0, sizeof(gDualBandScanResults));
+    gDualBandScanCount = 0UL;
     memset(gDmaSweepStats, 0, sizeof(gDmaSweepStats));
     memset(&gDmaSweepSummary, 0, sizeof(gDmaSweepSummary));
     gDmaSweepStatsCount = 0UL;
@@ -8746,8 +8930,10 @@ static int DmaRunDualBandScan(MT7922_FW_IOCTL_PACKET *diag, ULONG scanTimeoutMs)
     gDmaSweepSummary.ulChannelsPlanned = planCount;
     gDmaSweepSummary.ulFailedChannel = 0UL;
     rc = 0;
+    gScanAbort = 0UL;
     gDmaSweepActive = 1UL;
     for (channelIndex = 0UL; channelIndex < planCount; ++channelIndex) {
+        if (gScanAbort != 0UL) break;                /* 1.0 Test 8: STOP in the manager - keep what was found */
         stats = &gDmaSweepStats[gDmaSweepStatsCount++];
         stats->ulChannel = plan[channelIndex];
         memset(&gDualBandChannelPacket, 0, sizeof(gDualBandChannelPacket));
@@ -8767,14 +8953,10 @@ static int DmaRunDualBandScan(MT7922_FW_IOCTL_PACKET *diag, ULONG scanTimeoutMs)
             break;
         }
         ++gDmaSweepSummary.ulChannelsCompleted;
-        if (gScanKeepTable && gXwJob == 2UL) { rc = 1; break; }   /* R0.9.5.2: join waits */
     }
     gDmaSweepActive = 0UL;
+    gScanAbort = 0UL;
     DmaSweepFillSummary();
-    if (diag == 0) {                           /* R0.9.5.0: internal XWLAN scan, table only */
-        if (rc == 0) rc = XwCompactBss();      /* R0.9.5.1: drop networks not seen again; R0.9.5.5: -20 = empty sweep, list kept */
-        return (rc == 1) ? 0 : rc;             /* 1 = interrupted for a join, list kept */
-    }
     memcpy(diag, &gDualBandChannelPacket, sizeof(*diag));
     diag->ulOperation = MT7922_FW_IOCTL_OP_RX_DUAL_BAND_SCAN;
     diag->ulFwCommand = flags;
@@ -9997,6 +10179,12 @@ static USHORT HandleFirmwareIoctl(MT7922_FW_IOCTL_PACKET *p)
     } }
     { unsigned int i; for (i = 0; i < 8; ++i)
         p->ulRxProbeTimelineElapsedTicks[i] = 0UL; }
+    if (p->ulOperation == MT7922_FW_IOCTL_OP_SCAN_ABORT) {          /* 1.0 Test 8: no lock, no DMA access */
+        p->ulResult = gDmaSweepActive ? 1UL : 0UL;
+        if (gDmaSweepActive) gScanAbort = 1UL;
+        p->ulStatus = MT7922_FW_IOCTL_STATUS_OK;
+        return 0;
+    }
     if (!gDmaRuntime.running) {
         if (p->ulOperation == MT7922_FW_IOCTL_OP_STA && p->ulFwCommand == MT7922_STA_OP_STATUS &&
             p->ulPayloadLength == (ULONG)sizeof(MT7922_STA_REQUEST)) {
@@ -10138,10 +10326,8 @@ static USHORT HandleFirmwareIoctl(MT7922_FW_IOCTL_PACKET *p)
         p->ulStatus = MT7922_FW_IOCTL_STATUS_OK;
         return 0;
     }
-    if (p->ulOperation == MT7922_FW_IOCTL_OP_XWLAN_READY)
-        return XwReadyOp(p);                      /* R0.9.5.0 */
-    if (p->ulOperation == MT7922_FW_IOCTL_OP_XWLAN_WORK)
-        return XwWorkOp(p);                       /* R0.9.5.1 */
+    if (p->ulOperation == MT7922_FW_IOCTL_OP_WORK)
+        return RekeyWorkOp(p);                    /* group key worker */
     if (p->ulOperation == MT7922_FW_IOCTL_OP_STA) {
         /* R0.9.2.1: opt-in WPA2 connect session (MT7922FWLOAD /CONNECT). */
         rc = DmaRunSta(p);
@@ -10780,9 +10966,10 @@ static ULONG DmaStopHardware(MT7922_PCI_DIAG_PACKET *p)
     ULONG ringBase;
     ULONG reg;
     int freeRc;
+    ULONG firstErr = MT7922_IOCTL_STATUS_OK;   /* 1.0 Test 5: remember, but finish the clean-up */
+    USHORT restoreCmd;
 
-    gXwlanReady = 0;                          /* R0.9.5.0: XWLAN sees NOT_READY again */
-    XwClockStop();
+    gRxDead = 0UL; gRxStallSecs = 0UL;         /* 1.0 Test 3b: a new session starts clean */
     if (DmaHostArea(0) != 0)                  /* R0.9.5.2: no key material outlives the pool */
         memset(DmaHostArea(MT7922_HOST_OFF_REKEY), 0, MT7922_HOST_REKEY_BYTES);
     gLastJoinLength = 0UL;                    /* R0.9.5.3: snapshot lives in the pool */
@@ -10794,16 +10981,11 @@ static ULONG DmaStopHardware(MT7922_PCI_DIAG_PACKET *p)
         DmaMmioWrite32(gDmaRuntime.bar0_linear, MT7922_WFDMA0_GLO_CFG, glo);
         if ((DmaMmioRead32(gDmaRuntime.bar0_linear, MT7922_WFDMA0_GLO_CFG) &
              MT7922_WFDMA0_PCI_DMA_ENABLE_MASK) != 0UL) {
-            p->ulDmaLastError = MT7922_IOCTL_STATUS_DMA_STOP_FAIL;
-            DmaReportState(p);
-            return MT7922_IOCTL_STATUS_DMA_STOP_FAIL;
-        }
-        if (!DmaWaitMmio(gDmaRuntime.bar0_linear, MT7922_WFDMA0_GLO_CFG,
+            if (firstErr == 0UL) firstErr = MT7922_IOCTL_STATUS_DMA_STOP_FAIL;
+        } else if (!DmaWaitMmio(gDmaRuntime.bar0_linear, MT7922_WFDMA0_GLO_CFG,
                          MT7922_WFDMA0_GLO_CFG_TX_DMA_BUSY |
                          MT7922_WFDMA0_GLO_CFG_RX_DMA_BUSY, 0UL, 500000UL)) {
-            p->ulDmaLastError = MT7922_IOCTL_STATUS_DMA_BUSY_TIMEOUT;
-            DmaReportState(p);
-            return MT7922_IOCTL_STATUS_DMA_BUSY_TIMEOUT;
+            if (firstErr == 0UL) firstErr = MT7922_IOCTL_STATUS_DMA_BUSY_TIMEOUT;
         }
         gDmaRuntime.dma_enabled = 0;
         gDmaRuntime.running = 0;
@@ -10814,9 +10996,7 @@ static ULONG DmaStopHardware(MT7922_PCI_DIAG_PACKET *p)
          * Fail closed: on reset failure retain BAR and DMA pools for diagnosis. */
         if (gDmaRuntime.top_driver_owned &&
             !DmaResetWfsys(gDmaRuntime.bar0_linear)) {
-            p->ulDmaLastError = MT7922_IOCTL_STATUS_WFSYS_RESET_FAIL;
-            DmaReportState(p);
-            return MT7922_IOCTL_STATUS_WFSYS_RESET_FAIL;
+            if (firstErr == 0UL) firstErr = MT7922_IOCTL_STATUS_WFSYS_RESET_FAIL;
         }
         /* Clear descriptor bases/sizes only after WFDMA is idle and WFSYS reset. */
         for (i = 0; i < MT7922_DMA_RING_COUNT; ++i) {
@@ -10832,9 +11012,7 @@ static ULONG DmaStopHardware(MT7922_PCI_DIAG_PACKET *p)
             DmaMmioWrite32(gDmaRuntime.bar0_linear, ringBase + MT7922_RING_REG_DMA_IDX, 0UL);
             reg = ringBase + MT7922_RING_REG_DESC_BASE;
             if (DmaMmioRead32(gDmaRuntime.bar0_linear, reg) != 0UL) {
-                p->ulDmaLastError = MT7922_IOCTL_STATUS_DMA_STOP_FAIL;
-                DmaReportState(p);
-                return MT7922_IOCTL_STATUS_DMA_STOP_FAIL;
+                if (firstErr == 0UL) firstErr = MT7922_IOCTL_STATUS_DMA_STOP_FAIL;
             }
         }
     }
@@ -10847,9 +11025,7 @@ static ULONG DmaStopHardware(MT7922_PCI_DIAG_PACKET *p)
                        gDmaRuntime.original_pcie_mac_pm);
         if (DmaMmioRead32(gDmaRuntime.bar0_linear, MT7922_PCIE_MAC_PM) !=
             gDmaRuntime.original_pcie_mac_pm) {
-            p->ulDmaLastError = MT7922_IOCTL_STATUS_PCIE_PM_RESTORE_FAIL;
-            DmaReportState(p);
-            return MT7922_IOCTL_STATUS_PCIE_PM_RESTORE_FAIL;
+            if (firstErr == 0UL) firstErr = MT7922_IOCTL_STATUS_PCIE_PM_RESTORE_FAIL;
         }
         gDmaRuntime.pcie_mac_pm_saved = 0;
     }
@@ -10857,10 +11033,14 @@ static ULONG DmaStopHardware(MT7922_PCI_DIAG_PACKET *p)
     /* Disable PCI bus mastering before freeing either physical pool. */
     if (gDmaRuntime.bdf != 0 &&
         (gDmaRuntime.bus_master_enabled || gDmaRuntime.pci_memory_enabled)) {
-        if (PciWriteConfig(gDmaRuntime.bdf, PCI_COMMAND, 2,
-                           (ULONG)gDmaRuntime.original_pci_command) != 0 ||
+        /* 1.0 Test 5: the start refuses a device with I/O, memory or bus master set,
+         * so the true original has these bits clear - never write them back set
+         * (a stale "original" taken from an aborted run kept them on for good). */
+        restoreCmd = (USHORT)(gDmaRuntime.original_pci_command &
+                              ~(USHORT)(PCI_COMMAND_IO | PCI_COMMAND_MEMORY | PCI_COMMAND_MASTER));
+        if (PciWriteConfig(gDmaRuntime.bdf, PCI_COMMAND, 2, (ULONG)restoreCmd) != 0 ||
             PciReadConfig(gDmaRuntime.bdf, PCI_COMMAND, 2, &commandReadback) != 0 ||
-            commandReadback != (ULONG)gDmaRuntime.original_pci_command) {
+            commandReadback != (ULONG)restoreCmd) {
             p->ulDmaLastError = MT7922_IOCTL_STATUS_DMA_STOP_FAIL;
             DmaReportState(p);
             return MT7922_IOCTL_STATUS_DMA_STOP_FAIL;
@@ -10921,9 +11101,21 @@ static ULONG DmaStopHardware(MT7922_PCI_DIAG_PACKET *p)
     gDmaLastGoodChannelSwitchFrameLength = 0UL;
     gDmaLastGoodChannelSwitchChannel = 0UL;
     gDmaLastGoodChannelSwitchBand = 0UL;
-    p->ulDmaLastError = MT7922_IOCTL_STATUS_OK;
+    /* 1.0 Test 5: whatever happened above, no I/O, memory or bus master bit may stay
+     * set, or the next scan/connect fails with status 9 until a reboot (G14: after
+     * "Trennen"). Works also when the runtime record is already empty. */
+    {
+        USHORT bdfNow = PciFindDevice(MT7922_VENDOR_ID, MT7922_DEVICE_ID, 0);
+        USHORT cmdNow = 0;
+        if (bdfNow != 0xFFFF && PciReadConfig(bdfNow, PCI_COMMAND, 2, &cmdNow) == 0 &&
+            (cmdNow & (PCI_COMMAND_IO | PCI_COMMAND_MEMORY | PCI_COMMAND_MASTER)) != 0) {
+            cmdNow = (USHORT)(cmdNow & ~(USHORT)(PCI_COMMAND_IO | PCI_COMMAND_MEMORY | PCI_COMMAND_MASTER));
+            (void)PciWriteConfig(bdfNow, PCI_COMMAND, 2, (ULONG)cmdNow);
+        }
+    }
+    p->ulDmaLastError = firstErr;
     DmaReportState(p);
-    return MT7922_IOCTL_STATUS_OK;
+    return firstErr;
 }
 
 static ULONG DmaInitializeHardware(MT7922_PCI_DIAG_PACKET *p)
@@ -11554,115 +11746,9 @@ static USHORT HandlePciIoctl(MT7922_PCI_DIAG_PACKET *p)
     return (status == MT7922_IOCTL_STATUS_OK) ? 0 : (RPERR | RPERR_GENERAL);
 }
 
-/* ---- R0.9.5.0: XWLAN / GenMAC-compatible interface --------------------- */
-/* LANNUMBER: position of our module in BINDINGS of the TCP/IP section
-   (DRIVERNAME = TCPIP$). Param records: USHORT type, USHORT length, data. */
-static void XwFindLanNumber(struct ModCfg *head, struct ModCfg *own)
-{
-    struct ModCfg *m = head;
-    ULONG n, k;
-    for (n = 0UL; m != 0 && n < 64UL; ++n) {
-        struct KeywordEntry *ke = FindKey(m, "DRIVERNAME");
-        if (ke != 0 && NdisNameIs(GetConfigString(ke), "TCPIP$")) {
-            struct KeywordEntry *b = FindKey(m, "BINDINGS");
-            const UCHAR *p;
-            if (b == 0) return;
-            p = (const UCHAR *)&b->Params[0];
-            for (k = 0UL; k < (ULONG)b->NumParams && k < 8UL; ++k) {
-                const struct Param *pr = (const struct Param *)p;
-                if (pr->ParamType == 1U && NdisNameIs((const char *)(p + sizeof(struct Param)), own->ModName)) {
-                    gXw.lan_number = k;
-                    return;
-                }
-                if (pr->ParamLen > 64U) return;      /* defensive: malformed image */
-                p += sizeof(struct Param) + pr->ParamLen;
-            }
-            return;
-        }
-        if (m->NextModCfg == 0) break;
-        m = (struct ModCfg *)Far16ToFlat((void FAR16DATA *)m->NextModCfg);
-    }
-}
-
-/* R0.9.5.1: XWLAN clock (about one tick per second while XWLAN is ready),
- * used to rate-limit scans requested by the Wireless LAN Monitor. */
-#define MT7922_XW_SCAN_MIN_SECONDS 120UL   /* R0.9.5.2: a full sweep takes about 35 s */
-static volatile ULONG gXwClock;
-static ULONG gXwLastScan;
-static int gXwClockArmed;
-static volatile int gXwScanning;
-static ULONG gXwLight, gXwScanSkipped;
-static const UCHAR kXwRsnIe[22] = {
-    0x30, 0x14, 0x01, 0x00, 0x00, 0x0F, 0xAC, 0x04, 0x01, 0x00,
-    0x00, 0x0F, 0xAC, 0x04, 0x01, 0x00, 0x00, 0x0F, 0xAC, 0x02, 0x00, 0x00 };
-
-/* R0.9.5.4: no timer of its own any more. G14 R0.9.5.2/R0.9.5.3: while the
- * 1-s XWLAN clock timer was registered, every other Dev32Help_TickCount was
- * refused, so all waits of the join returned at once (ROC grant and the AP's
- * auth answer arrived after the attempt had already failed; XWLAN scans
- * ended with rc -6 timer failure). The worker (MT7922FWLOAD /XWLAND, /GMTEST,
- * /GMCONNECT) passes its wall-clock time in seconds (ulTimeoutMs field)
- * with operations 14 and 15. */
-static ULONG gXwSecBase;
-static void XwClockSet(ULONG sec)
-{
-    if (sec == 0UL) return;
-    if (!gXwClockArmed) { gXwSecBase = sec; gXwClockArmed = 1; }
-    gXwClock = (sec >= gXwSecBase) ? sec - gXwSecBase : 0UL;
-}
-
-static void XwClockStop(void)
-{
-    gXwClockArmed = 0;
-}
-
-/* BSSID_LIST_SCAN: sweep with a short dwell; the list stays until the scan
- * has completed (XwCompactBss). At most one scan every 30 s, never while a
- * session exists (the AP's channel is kept). */
-/* R0.9.5.1: long jobs never run in the XWLAN thread (the widget lives in the
- * Workplace Shell: a request that waits for seconds freezes the desktop).
- * XWLAN only queues them; MT7922FWLOAD /XWLAND (or /GMTEST, /GMCONNECT)
- * executes them with operation 15 in its own thread. */
-#define MT7922_XW_JOB_NONE 0UL
-#define MT7922_XW_JOB_SCAN 1UL
-#define MT7922_XW_JOB_JOIN 2UL
-static UCHAR gXwJobSsid[32], gXwJobBssid[6];
-static ULONG gXwJobSsidLen;
-static ULONG gXwWorkCalls, gXwJobsDone;
-static ULONG gXwJoinRetries;           /* R0.9.5.3 */
-#define gJoinAbort (gXwJob == MT7922_XW_JOB_NONE ? 0UL : 1UL)   /* a new request is queued */
-
-static int XwScanNow(void)
-{
-    int rc;
-    if (!gDmaRuntime.running) return -1;
-    if (gSta.active) return 0;
-    /* R0.9.5.2: the proven 1-s dwell (G14 R0.9.5.1: the 120 ms dwell ended
-       with a bad RX descriptor, rc -2, and the receive path stalled) */
-    gXwScanning = 1;
-    gScanKeepTable = 1UL;
-    rc = DmaRunDualBandScan(0, 0UL);
-    gScanKeepTable = 0UL;
-    gXwScanning = 0;
-    gXwLastScan = gXwClock;
-    return rc;
-}
-
-static int XwScanRequest(void)
-{
-    if (!gDmaRuntime.running) return -1;
-    if (gSta.active) return 0;
-    if (gXwJob != MT7922_XW_JOB_NONE) return 0;     /* a job is already queued */
-    if (gXwClockArmed && gXwClock - gXwLastScan < MT7922_XW_SCAN_MIN_SECONDS) {
-        ++gXwScanSkipped;
-        return 0;
-    }
-    gXwJob = MT7922_XW_JOB_SCAN;
-    return 0;
-}
-
+/* ---- group key worker (operation 15) -------------------------------------- */
 /* One internal operation-13 call with the request built in pkt->payload. */
-static int XwStaCall(ULONG sub)
+static int InternalStaCall(ULONG sub)
 {
     MT7922_FW_IOCTL_PACKET *pk = &gDualBandChannelPacket;
     MT7922_STA_REQUEST *rq = (MT7922_STA_REQUEST *)pk->payload;
@@ -11682,7 +11768,7 @@ static int XwStaCall(ULONG sub)
     return rc;
 }
 
-static void XwStaRequestInit(void)
+static void StaRequestInit(void)
 {
     MT7922_STA_REQUEST *rq = (MT7922_STA_REQUEST *)gDualBandChannelPacket.payload;
     memset(&gDualBandChannelPacket, 0, sizeof(gDualBandChannelPacket));
@@ -11694,347 +11780,13 @@ static void XwStaRequestInit(void)
     rq->ulRocMs = 120000UL;
 }
 
-static int XwLeave(void)
-{
-    int rc;
-    if (!gSta.active || DmaHostArea(0) == 0) return 0;
-    XwStaRequestInit();
-    rc = XwStaCall(MT7922_STA_OP_STOP);
-    gXw.assoc_ie_length = 0UL;
-    gXw.aid = 0UL;
-    return rc;
-}
-
-/* SET SSID: strongest WPA2-PSK/CCMP network with that SSID (BSSID if set),
- * monitor context on its channel, then auth + assoc (operation 13 START).
- * The timer service runs from here on and queues the EAPOL frames for
- * wpa_supplicant (OID 0C/0D). */
-static int XwJoin(const MTXW_U8 *ssid, MTXW_U32 n, const MTXW_U8 *bssid)
-{
-    static const UCHAR zero[6] = { 0, 0, 0, 0, 0, 0 };
-    MT7922_STA_REQUEST *rq;
-    const MT7922_RX_BEACON_INFO *b = 0;
-    ULONG i;
-    int attempt;
-    ULONG stage = 0UL, authSeen = 0UL;
-    int rc, anyBssid = (bssid == 0 || memcmp(bssid, zero, 6U) == 0 ||
-                        memcmp(bssid, "\xFF\xFF\xFF\xFF\xFF\xFF", 6U) == 0);
-    if (!gXwlanReady || !gDmaRuntime.running || DmaHostArea(0) == 0 || n == 0UL || n > 32UL) return -1;
-    if (gSta.active) (void)XwLeave();
-    for (i = 0UL; i < gDualBandScanCount && i < MT7922_SCAN_RESULT_CAPACITY; ++i) {
-        const MT7922_RX_BEACON_INFO *c = &gDualBandScanResults[i];
-        if (c->hidden_ssid || c->ssid_length != n || memcmp(c->ssid, ssid, n) != 0) continue;
-        if (!c->rsn_present || !c->wpa2_psk || !c->ccmp_pairwise || c->rsn_mfpr) continue;
-        if (!anyBssid && memcmp(c->bssid, bssid, 6U) != 0) continue;
-        if (b == 0 || (c->signal_valid && (!b->signal_valid || c->rssi_dbm > b->rssi_dbm))) b = c;
-    }
-    if (b == 0) return -2;                          /* not in the list / not WPA2-PSK */
-    for (attempt = 0; attempt < 2; ++attempt) {
-        if (attempt != 0) ++gXwJoinRetries;            /* R0.9.5.3: one more START */
-        /* monitor context on the target channel (as MT7922FWLOAD before START) */
-        memset(&gDualBandChannelPacket, 0, sizeof(gDualBandChannelPacket));
-        gDualBandChannelPacket.ulMagic = MT7922_FW_IOCTL_MAGIC;
-        gDualBandChannelPacket.ulVersion = MT7922_FW_IOCTL_VERSION;
-        gDualBandChannelPacket.ulOperation = MT7922_FW_IOCTL_OP_RX_BEACON_SCAN;
-        gDualBandChannelPacket.ulFwCommand = b->channel;
-        gDualBandChannelPacket.ulTimeoutMs = 1000UL;
-        (void)DmaRunRxProbe(&gDualBandChannelPacket, b->channel, 1000UL, 1, 0);
-        if (!gDmaRuntime.rx_monitor_context_valid) return -3;
-        XwStaRequestInit();
-        rq = (MT7922_STA_REQUEST *)gDualBandChannelPacket.payload;
-        rq->ulChannel = b->channel;
-        rq->ulSsidLength = n;
-        rq->ulDataLength = (ULONG)sizeof(kXwRsnIe);
-        rq->ulRcpi = b->signal_valid ? b->rcpi : 0UL;
-        memcpy(rq->ownMac, gXwMac, 6U);
-        memcpy(rq->bssid, b->bssid, 6U);
-        memcpy(rq->ssid, ssid, n);
-        memcpy(rq->data, kXwRsnIe, sizeof(kXwRsnIe));
-        rc = XwStaCall(MT7922_STA_OP_START);
-        stage = gStaResult.ulStage;
-        authSeen = gStaResult.ulAuthSeen;
-        if (rc == 0 && stage == MT7922_STA_STAGE_CONNECTED) break;
-        if (gSta.active) (void)XwLeave();
-        /* repeat only an authentication without any answer (the AP may have
-           been busy or the channel not yet held); everything else is final */
-        if (stage != MT7922_STA_STAGE_AUTH || authSeen != 0UL || gJoinAbort != 0UL)
-            return (rc != 0) ? rc : -4;
-    }
-    if (rc != 0 || stage != MT7922_STA_STAGE_CONNECTED)
-        return (rc != 0) ? rc : -4;
-    /* IEs of our Association Request for ASSOCIATION_INFORMATION */
-    gXw.assoc_ie[0] = 0U;
-    gXw.assoc_ie[1] = (UCHAR)n;
-    memcpy(gXw.assoc_ie + 2, ssid, n);
-    memcpy(gXw.assoc_ie + 2 + n, kXwRsnIe, sizeof(kXwRsnIe));
-    gXw.assoc_ie_length = 2UL + n + (ULONG)sizeof(kXwRsnIe);
-    gXw.aid = gStaResult.ulAid;
-    gSta.aid = gStaResult.ulAid;
-    rc = DmaLinkStartService();                     /* EAPOL frames now arrive by timer */
-    if (rc != 0) { (void)XwLeave(); return rc; }
-    return 0;
-}
-
-static int XwJoinRequest(const MTXW_U8 *ssid, MTXW_U32 n, const MTXW_U8 *bssid)
-{
-    if (!gXwlanReady || !gDmaRuntime.running || n == 0UL || n > 32UL) return -1;
-    memcpy(gXwJobSsid, ssid, n);
-    gXwJobSsidLen = n;
-    if (bssid != 0) memcpy(gXwJobBssid, bssid, 6U); else memset(gXwJobBssid, 0, 6U);
-    gXwJob = MT7922_XW_JOB_JOIN;                     /* replaces a queued scan */
-    return 0;
-}
-
-static int XwLeaveRequest(void)
-{
-    if (gXwJob == MT7922_XW_JOB_JOIN) gXwJob = MT7922_XW_JOB_NONE;
-    return XwLeave();                                 /* deauth + cleanup: short */
-}
-
-/* OID 0D: next EAPOL frame from the AP in Ethernet form. */
-static MTXW_U32 XwEapolGet(MTXW_U8 *out, MTXW_U32 cap)
-{
-    ULONG slot, len;
-    if (!gSta.active || gSta.eapolCount == 0UL) return 0UL;
-    slot = gSta.eapolHead;
-    len = gSta.eapolLen[slot];
-    if (cap < 14UL + len) return 0UL;
-    memcpy(out, gSta.ownMac, 6U);
-    memcpy(out + 6, gSta.bssid, 6U);
-    out[12] = 0x88U; out[13] = 0x8EU;
-    memcpy(out + 14, gSta.eapol[slot], len);
-    gSta.eapolHead = (gSta.eapolHead + 1UL) % MT7922_STA_EAPOL_SLOTS;
-    --gSta.eapolCount;
-    return 14UL + len;
-}
-
-/* OID 0E: EAPOL frame from wpa_supplicant (Ethernet form) to the AP. */
-static int XwEapolSend(const MTXW_U8 *eth, MTXW_U32 len)
-{
-    MT7922_STA_REQUEST *rq;
-    if (!gSta.active || DmaHostArea(0) == 0 || len < 18UL || len - 14UL > MT7922_STA_DATA_MAX) return -1;
-    XwStaRequestInit();
-    rq = (MT7922_STA_REQUEST *)gDualBandChannelPacket.payload;
-    if (gSta.linkState == MT7922_STA_LINK_UP) {
-        /* R0.9.5.2: after the handshake EAPOL (group key) is sent encrypted */
-        if (len > MT7922_STA_DATA_MAX) return -1;
-        rq->ulDataLength = len;
-        memcpy(rq->data, eth, len);
-        return XwStaCall(MT7922_STA_OP_DATA_TX);
-    }
-    rq->ulDataLength = len - 14UL;
-    rq->ulFlags = gSta.persistent ? MT7922_STA_FLAG_NO_WAIT : 0UL;
-    memcpy(rq->data, eth + 14, len - 14UL);
-    return XwStaCall(MT7922_STA_OP_EAPOL_TX);
-}
-
-/* ADD_KEY: pairwise TK -> AP WCID, group key -> BSS WCID; with both keys the
- * link opens and is handed to NDIS exactly like LINK_KEEP (ROC released). */
-static int XwAddKey(int pairwise, MTXW_U32 index, const MTXW_U8 *key, MTXW_U32 keyLength)
-{
-    MT7922_STA_REQUEST *rq;
-    int rc;
-    if (!gSta.active || DmaHostArea(0) == 0 || keyLength != 16UL || index > 3UL) return -1;
-    XwStaRequestInit();
-    rq = (MT7922_STA_REQUEST *)gDualBandChannelPacket.payload;
-    rq->ulKeyPairwise = pairwise ? 1UL : 0UL;
-    rq->ulKeyIndex = pairwise ? 0UL : index;
-    rq->ulKeyLength = keyLength;
-    memcpy(rq->key, key, keyLength);
-    rc = XwStaCall(MT7922_STA_OP_SET_KEY);
-    if (rc == 0 && gSta.linkState == MT7922_STA_LINK_UP) {
-        if (gSta.rocActive) {
-            memset(&gDualBandChannelPacket, 0, sizeof(gDualBandChannelPacket));
-            rc = DmaStaRocRelease(&gDualBandChannelPacket);
-        }
-        if (rc == 0) rc = DmaLinkStartService();
-        if (rc == 0) DmaNdisLinkUp();
-    }
-    return rc;
-}
-
-static void XwRefresh(void)
-{
-    ULONG i;
-    gXw.hw_ready = (gXwlanReady && gDmaRuntime.running) ? 1UL : 0UL;
-    gXw.associated = (gSta.active && gStaResult.ulAssocSeen && gStaResult.ulAssocStatus == 0UL &&
-                      gStaResult.ulDeauthSeen == 0UL && !gSta.lost) ? 1UL : 0UL;
-    gXw.link_up = (gXw.associated && gSta.linkState == MT7922_STA_LINK_UP) ? 1UL : 0UL;
-    gXw.mac_valid = gXwlanReady ? 1UL : 0UL;
-    memcpy(gXw.mac, gXwMac, 6U);
-    gXw.channel = gSta.channel;
-    memcpy(gXw.bssid, gSta.bssid, 6U);
-    memcpy(gXw.ssid, gSta.ssid, 32U);
-    gXw.ssid_length = gSta.ssidLen;
-    gXw.tx_rate_100bps = 1440000UL;          /* nominal HT20 MCS15, no rate report yet */
-    gXw.rssi_dbm = -60L;
-    for (i = 0UL; i < gDualBandScanCount && i < MT7922_SCAN_RESULT_CAPACITY; ++i)
-        if (memcmp(gDualBandScanResults[i].bssid, gSta.bssid, 6U) == 0 &&
-            gDualBandScanResults[i].signal_valid)
-            gXw.rssi_dbm = (long)gDualBandScanResults[i].rssi_dbm;
-    gXw.eapol_waiting = gSta.active ? gSta.eapolCount : 0UL;
-    gXw.bss = gDualBandScanResults;
-    gXw.bss_count = (gDualBandScanCount > MT7922_SCAN_RESULT_CAPACITY) ?
-                    MT7922_SCAN_RESULT_CAPACITY : gDualBandScanCount;
-    gXw.rsn_ies = DmaHostArea(MT7922_HOST_OFF_RSN);
-}
-
-static void XwFillResult(void)
-{
-    ULONG i;
-    XwRefresh();
-    gStaResult.ulXwState = (gXwlanEnabled ? 1UL : 0UL) | (gXwlanReady ? 2UL : 0UL) |
-                           (gXw.link_up ? 4UL : 0UL) | (gXw.associated ? 8UL : 0UL) |
-                           (gXwScanning ? 16UL : 0UL);
-    gStaResult.ulXwLanNumber = gXw.lan_number;
-    gStaResult.ulXwGets = gXw.gets;
-    gStaResult.ulXwSets = gXw.sets;
-    gStaResult.ulXwUnsupported = gXw.unsupported;
-    gStaResult.ulXwLastUnsupported = gXw.last_unsupported_oid;
-    gStaResult.ulXwScans = gXw.scans;
-    gStaResult.ulXwScanErrors = gXw.scan_errors;
-    gStaResult.ulXwLastScanRc = gXw.last_scan_rc;
-    gStaResult.ulXwIoctlOk = gXwIoctlOk;
-    gStaResult.ulXwIoctlBad = gXwIoctlBad;
-    gStaResult.ulXwWantSsidRequests = gXw.want_ssid_requests;
-    gStaResult.ulXwAuthMode = gXw.auth_mode;
-    gStaResult.ulXwEncryption = gXw.encryption;
-    gStaResult.ulXwTraceNext = gXw.trace_next;
-    gStaResult.ulXwBssCount = gDualBandScanCount;
-    gStaResult.ulXwJoins = gXw.joins;
-    gStaResult.ulXwJoinErrors = gXw.join_errors;
-    gStaResult.ulXwLastJoinRc = gXw.last_join_rc;
-    gStaResult.ulXwLeaves = gXw.leaves;
-    gStaResult.ulXwEapolRx = gXw.eapol_rx;
-    gStaResult.ulXwEapolTx = gXw.eapol_tx;
-    gStaResult.ulXwEapolErrors = gXw.eapol_errors;
-    gStaResult.ulXwKeysSet = gXw.keys_set;
-    gStaResult.ulXwKeyErrors = gXw.key_errors;
-    gStaResult.ulXwLight = gXwLight;
-    gStaResult.ulXwScanSkipped = gXwScanSkipped;
-    gStaResult.ulXwClock = gXwClock;
-    gStaResult.ulXwWorkCalls = gXwWorkCalls;
-    gStaResult.ulXwJoinRetries = gXwJoinRetries;     /* R0.9.5.3 */
-    gStaResult.ulXwJobsDone = gXwJobsDone;
-    gStaResult.ulXwJobPending = gXwJob;
-    gStaResult.ulRxBadTotal = gRxBadCount[0];
-    gStaResult.ulRxBadAddr = gRxBadCount[1];
-    gStaResult.ulRxBadLength = gRxBadCount[2];
-    gStaResult.ulRxBadIndex = gRxBadCount[3];
-    memcpy(gStaResult.ulRxBadFirst, gRxBadFirst, sizeof(gRxBadFirst));
-    {
-        UCHAR *rk = DmaHostArea(MT7922_HOST_OFF_REKEY);
-        gStaResult.ulRekeyArmed = (rk != 0 && rk[56] != 0U) ? 1UL : 0UL;
-    }
-    gStaResult.ulRekeyEapolRx = gSta.rekeyEapolRx;
-    gStaResult.ulRekeyOk = gSta.rekeyOk;
-    gStaResult.ulRekeyErrors = gSta.rekeyErrors;
-    gStaResult.ulRekeyLastRc = gSta.rekeyLastRc;
-    gStaResult.ulLinkLost = gSta.lost;
-    gStaResult.ulLinkLostEvents = gSta.lostEvents;
-    gStaResult.ulTxFailRun = gSta.failRun;
-    gStaResult.ulXwOidCount = (gXw.oid_count > 22UL) ? 22UL : gXw.oid_count;
-    gStaResult.ulTimerArmFails = gTimerArmFails;        /* R0.9.5.4 */
-    gStaResult.ulTimerArmFailsStart = gTimerArmFailsStart;
-    gStaResult.ulTimerPersistent = gSta.persistent ? 1UL : 0UL;
-    gStaResult.ulXwFailCount = gXw.fail_count;          /* R0.9.5.6 */
-    gStaResult.ulXwFailOid = gXw.fail_oid;
-    gStaResult.ulXwFailInfo = gXw.fail_info;
-    gStaResult.ulXwVersionShort = gXw.version_short;
-    gStaResult.ulXwSsidRaw = gXw.ssid_raw;
-    gStaResult.ulXwSsidFlags = gXw.ssid_flags;
-    gStaResult.ulXwFailIo = gXwFailIo;
-    gStaResult.ulXwFailParmLen = gXwFailParmLen;
-    gStaResult.ulXwGetFullBuffer = gXwGetFullBuffer;
-    for (i = 0UL; i < MTXW_OID_TABLE && i < 22UL; ++i) {
-        ULONG ge = gXw.oids[i].gets > 0xFFFFUL ? 0xFFFFUL : gXw.oids[i].gets;
-        ULONG se = gXw.oids[i].sets > 0xFFFFUL ? 0xFFFFUL : gXw.oids[i].sets;
-        gStaResult.ulXwOid[i][0] = gXw.oids[i].oid;
-        gStaResult.ulXwOid[i][1] = (ge << 16) | se;
-        gStaResult.ulXwOid[i][2] = gXw.oids[i].last_status;
-    }
-    memcpy(gStaResult.xwWantSsid, gXw.want_ssid, 32U);
-    for (i = 0UL; i < 8UL; ++i) {
-        const MTXW_TRACE *t = &gXw.trace[(gXw.trace_next + MTXW_TRACE_ENTRIES - 8UL + i) % MTXW_TRACE_ENTRIES];
-        gStaResult.xwTrace[i * 2UL] = t->oid;
-        gStaResult.xwTrace[i * 2UL + 1UL] = t->info;
-    }
-}
-
-static ULONG XwFromNdisStatus(MTXW_U32 s) { return (ULONG)s; }
-static int XwBusyScan(void) { return 0; }
-
-/* Category 0x99, function 0x40 (query) / 0x41 (set).
-   Parameter: ULONG[4] = OID, data length, bytes returned, status.
-   R0.9.5.1: while a scan holds the lock, requests are answered from the
-   current state without waiting (no spinning in the monitor's thread). */
-static void XwlanIoctl(REQPACKET *prp)
-{
-    static MTXW_HOOKS hooks, light;
-    ULONG *par;
-    MTXW_U32 st, bytes = 0UL, len;
-    int locked;
-    if ((prp->ioctl.bFunction != MTXW_IOCTL_GET && prp->ioctl.bFunction != MTXW_IOCTL_SET) ||
-        prp->ioctl.pvParm == 0 || prp->ioctl.usParmLen < 8U) {
-        ++gXwIoctlBad;
-        prp->usStatus |= RPERR | RPERR_BADCOMMAND;
-        return;
-    }
-    par = (ULONG *)prp->ioctl.pvParm;        /* DRV32 thunk: far16 -> flat */
-    len = (ULONG)prp->ioctl.usDataLen;
-    /* R0.9.5.6: a SET uses the length in parameter word 1; a GET may use the whole
-       IOCTL data buffer (the kernel checked it), whatever word 1 says
-       (G14 R0.9.5.5: a GENMAC_VERSION query was refused as too short) */
-    if (prp->ioctl.bFunction == MTXW_IOCTL_SET) { if (par[1] < len) len = par[1]; }
-    else if (par[1] < len) ++gXwGetFullBuffer;
-    hooks.scan = XwScanRequest;
-    hooks.eapol_get = XwEapolGet;
-    hooks.join = XwJoinRequest;
-    hooks.leave = XwLeaveRequest;
-    hooks.eapol_send = XwEapolSend;
-    hooks.add_key = XwAddKey;
-    light.scan = XwBusyScan;                 /* scan already running: SUCCESS */
-    /* the timer service holds the lock for microseconds: wait for it; a long
-       IOCTL (scan, connect, firmware) is not waited for (light answer) */
-    locked = LinkTryLock();
-    if (!locked && !gLinkLockLong && !gXwScanning) { LinkLock(); locked = 1; }
-    if (!locked) ++gXwLight;
-    XwRefresh();
-    st = mtxw_request(&gXw, locked ? &hooks : &light, prp->ioctl.bFunction == MTXW_IOCTL_SET,
-                      par[0], (UCHAR *)prp->ioctl.pvData, (prp->ioctl.pvData != 0) ? len : 0UL, &bytes);
-    if (locked) LinkUnlock();
-    if (st != MTXW_ST_SUCCESS && st != MTXW_ST_ADAPTER_NOT_READY) {
-        gXwFailIo = (par[1] & 0xFFFFUL) | ((ULONG)prp->ioctl.usDataLen << 16);
-        gXwFailParmLen = (ULONG)prp->ioctl.usParmLen;
-    }
-    ++gXwIoctlOk;
-    par[1] = XwFromNdisStatus(st);            /* GenMAC also reports the status in word 1 */
-    if (prp->ioctl.usParmLen >= 16U) { par[2] = bytes; par[3] = XwFromNdisStatus(st); }
-}
-
 #ifdef MT7922_HOST_TEST
-/* Host test: put one network into the BSS table (with its RSN IE). */
-void Mt7922HostTestAddBss(const MT7922_RX_BEACON_INFO *info, const UCHAR *rsn, ULONG rsnLength)
-{
-    UCHAR *area = DmaHostArea(MT7922_HOST_OFF_RSN);
-    if (gDualBandScanCount >= MT7922_SCAN_RESULT_CAPACITY) return;
-    if (area != 0) {
-        area += gDualBandScanCount * MTXW_RSN_STRIDE;
-        area[0] = (UCHAR)rsnLength;
-        memcpy(area + 1, rsn, rsnLength);
-    }
-    gBssSeen[gDualBandScanCount] = 1U;
-    gDualBandScanResults[gDualBandScanCount++] = *info;
-}
-void Mt7922HostTestXwScanning(int on) { gXwScanning = on; }
-void Mt7922HostTestXwClock(ULONG seconds) { gXwClock += seconds; }
 void Mt7922HostTestClearJournal(void) { gDmaRuntime.journal_count = 0UL; }
 #endif
 
 /* R0.9.5.2: group key renewal for sessions set up by MT7922FWLOAD (driver
- * holds KCK|KEK, operation 13 sub 12). With XWLAN the frames stay queued
- * for wpa_supplicant instead. Returns 1 when a frame was handled. */
-static int XwRekeyStep(void)
+ * holds KCK|KEK, operation 13 sub 12). Returns 1 when a frame was handled. */
+static int RekeyStep(void)
 {
     static UCHAR frame[MT7922_STA_EAPOL_MAX], reply[160], gtk[32];
     UCHAR *rk = DmaHostArea(MT7922_HOST_OFF_REKEY);
@@ -12060,79 +11812,41 @@ static int XwRekeyStep(void)
         return 1;
     }
     /* message 2/2, encrypted like every data frame */
-    XwStaRequestInit();
+    StaRequestInit();
     rq = (MT7922_STA_REQUEST *)gDualBandChannelPacket.payload;
     memcpy(rq->data, gSta.bssid, 6U);
     memcpy(rq->data + 6, gSta.ownMac, 6U);
     rq->data[12] = 0x88U; rq->data[13] = 0x8EU;
     memcpy(rq->data + 14, reply, olen);
     rq->ulDataLength = 14UL + olen;
-    rc = XwStaCall(MT7922_STA_OP_DATA_TX);
+    rc = InternalStaCall(MT7922_STA_OP_DATA_TX);
     if (rc == 0 && glen == 16UL) {
-        XwStaRequestInit();
+        StaRequestInit();
         rq = (MT7922_STA_REQUEST *)gDualBandChannelPacket.payload;
         rq->ulKeyPairwise = 0UL;
         rq->ulKeyIndex = gidx;
         rq->ulKeyLength = 16UL;
         memcpy(rq->key, gtk, 16U);
-        rc = XwStaCall(MT7922_STA_OP_SET_KEY);
+        rc = InternalStaCall(MT7922_STA_OP_SET_KEY);
     } else if (rc == 0) rc = -10;
     memset(gtk, 0, sizeof(gtk));
     if (rc == 0) ++gSta.rekeyOk; else { ++gSta.rekeyErrors; gSta.rekeyLastRc = (ULONG)rc; }
     return 1;
 }
 
-/* FW IOCTL op 15: run the queued XWLAN job in the caller's thread. */
-static USHORT XwWorkOp(MT7922_FW_IOCTL_PACKET *p)
+/* FW IOCTL op 15: the worker of MT7922FWLOAD (/BOOT, /CONNECT) calls this about every
+ * 100 ms. When a protected EAPOL frame is waiting, the driver answers the group key message
+ * (RekeyStep). ulResult: 0 idle, 3 one frame handled. */
+static USHORT RekeyWorkOp(MT7922_FW_IOCTL_PACKET *p)
 {
-    ULONG job = gXwJob;
-    int rc = 0;
-    ++gXwWorkCalls;
-    XwClockSet(p->ulTimeoutMs);                         /* R0.9.5.4 */
-    if (job == MT7922_XW_JOB_NONE) gLinkLockLong = 0;   /* idle poll of the worker: short */
     p->ulResult = 0UL;
-    if (!gDmaRuntime.running || (!gXwlanReady && !gSta.persistent)) {
+    if (!gDmaRuntime.running || !gSta.persistent) {
         p->ulStatus = MT7922_FW_IOCTL_STATUS_INTERNAL;   /* worker ends (after /LINKDOWN) */
         return RPERR | RPERR_GENERAL;
     }
-    gXwJob = MT7922_XW_JOB_NONE;
-    if (job == MT7922_XW_JOB_SCAN) {
-        rc = XwScanNow();
-        gXw.last_scan_rc = (MTXW_U32)rc;
-        if (rc != 0) ++gXw.scan_errors;
-    } else if (job == MT7922_XW_JOB_JOIN) {
-        rc = XwJoin(gXwJobSsid, gXwJobSsidLen, gXwJobBssid);
-        gXw.last_join_rc = (MTXW_U32)rc;
-        if (rc != 0) ++gXw.join_errors;
-    }
-    if (job != MT7922_XW_JOB_NONE) ++gXwJobsDone;
-    if (job == MT7922_XW_JOB_NONE && XwRekeyStep()) job = 3UL;   /* R0.9.5.2 */
-    p->ulResult = job;
-    p->ulRxProbeStage = (ULONG)rc;
-    p->ulStatus = MT7922_FW_IOCTL_STATUS_OK;
-    return 0;
-}
-
-/* FW IOCTL op 14: MT7922FWLOAD /XWLANINIT reports firmware + MAC ready. */
-static USHORT XwReadyOp(MT7922_FW_IOCTL_PACKET *p)
-{
-    if (p->ulPayloadLength < 6UL) {
-        gXwlanReady = 0;
-        p->ulStatus = (p->ulPayloadLength == 0UL) ? MT7922_FW_IOCTL_STATUS_OK : MT7922_FW_IOCTL_STATUS_BAD_LENGTH;
-        return (p->ulPayloadLength == 0UL) ? 0 : (RPERR | RPERR_BADCOMMAND);
-    }
-    if (!gDmaRuntime.running) {
-        p->ulStatus = MT7922_FW_IOCTL_STATUS_INTERNAL;
-        return RPERR | RPERR_GENERAL;
-    }
-    memcpy(gXwMac, p->payload, 6U);
-    gXwlanReady = 1;
-    if (!gNdisStationSet) NdisSetStation(gXwMac);
-    gXwClockArmed = 0;                        /* R0.9.5.4: clock from the worker, no timer */
-    gXwClock = 0UL;
-    XwClockSet(p->ulTimeoutMs);
-    gXwLastScan = gXwClock;                   /* the list from /XWLANINIT is fresh */
-    p->ulResult = 0UL;
+    gLinkLockLong = 0;                                   /* idle poll of the worker: short */
+    if (RekeyStep()) p->ulResult = 3UL;
+    p->ulRxProbeStage = 0UL;
     p->ulStatus = MT7922_FW_IOCTL_STATUS_OK;
     return 0;
 }
@@ -12186,7 +11900,7 @@ static void HelperOp(MT7922_HELPER_PACKET *hp)
     if (hp->ulMagic != MT7922_HELPER_MAGIC) { hp->ulRc = 1UL; return; }
     if (hp->ulOp == MT7922_HELPER_OP_REGISTER) {
         /* R0.9.12.0: refused. G14 25.11.2026: the system halted ("interner
-         * Verarbeitungsfehler") seconds after SFWLSTAT /SCHNELL started, in all
+         * Verarbeitungsfehler") seconds after SFWISTAT /SCHNELL started, in all
          * three modes. The helper posted its semaphore from interrupt/timer
          * context and the KICK indicated to TCP/IP at task time in a foreign
          * process - both are gone. A measured gain was never shown. */
@@ -12209,10 +11923,6 @@ static void HelperOp(MT7922_HELPER_PACKET *hp)
 
 static void StrategyIoctl(REQPACKET *prp)
 {
-    if (prp->ioctl.bCategory == MTXW_IOCTL_CATEGORY) {
-        XwlanIoctl(prp);
-        return;
-    }
     /* R0.9.11.0: small IOCTLs without the link lock (status window, helper) */
     if (prp->ioctl.bCategory == MT7922_IOCTL_CATEGORY &&
         prp->ioctl.bFunction == MT7922_IOCTL_FUNCTION_LINKINFO) {
@@ -12233,11 +11943,28 @@ static void StrategyIoctl(REQPACKET *prp)
         prp->usStatus |= RPERR | RPERR_BADCOMMAND;
         return;
     }
+    /* 1.0 Test 6: idle poll of the group key worker (MT7922FWLOAD, op 15, every 100 ms)
+     * without the link lock. Test 5 took the lock for every poll; under heavy receive load the
+     * interrupt then skipped its service (counter "Interrupt uebersprungen") and the receive
+     * watchdog saw stalls. Nothing is waiting (no EAPOL frame queued), so the poll only
+     * answers "no work". A frame that arrives right now is taken by the next poll. */
+    if (prp->ioctl.pvData != 0 && prp->ioctl.usDataLen == sizeof(MT7922_FW_IOCTL_PACKET)) {
+        MT7922_FW_IOCTL_PACKET *q = (MT7922_FW_IOCTL_PACKET *)prp->ioctl.pvData;
+        if (q->ulMagic == MT7922_FW_IOCTL_MAGIC && q->ulVersion == MT7922_FW_IOCTL_VERSION &&
+            q->ulOperation == MT7922_FW_IOCTL_OP_WORK &&
+            gSta.eapolCount == 0UL &&
+            gDmaRuntime.running && gSta.persistent) {
+            q->ulResult = 0UL;
+            q->ulRxProbeStage = 0UL;
+            q->ulStatus = MT7922_FW_IOCTL_STATUS_OK;
+            return;
+        }
+    }
     /* DRV32 strategy thunk performs the FAR16-to-flat conversion. */
     /* R0.9.4.0: IOCTLs and the link timer service never touch the rings
      * at the same time (the timer skips a tick while an IOCTL runs). */
     LinkLock();
-    gLinkLockLong = 1;    /* R0.9.5.1: XWLAN requests do not wait behind these */
+    gLinkLockLong = 1;    /* an IOCTL that may take seconds holds the lock */
     if (prp->ioctl.usDataLen == sizeof(MT7922_PCI_DIAG_PACKET))
         prp->usStatus |= HandlePciIoctl(prp->ioctl.pvData);
     else if (prp->ioctl.usDataLen == sizeof(MT7922_FW_IOCTL_PACKET))
@@ -12318,7 +12045,8 @@ static void DriverIdentityInit(void)
     year = (ULONG)(d[7] - '0') * 1000UL + (ULONG)(d[8] - '0') * 100UL +
            (ULONG)(d[9] - '0') * 10UL + (ULONG)(d[10] - '0');
     gDriverStruct.MajorVer = (UCHAR)v[0];
-    gDriverStruct.MinorVer = (UCHAR)((v[1] * 10UL + v[2] > 99UL) ? 99UL : v[1] * 10UL + v[2]);   /* R0.9.10.0: stays 0.99 until 1.0 */
+    gDriverStruct.MinorVer = (UCHAR)(v[0] >= 1UL ? (v[1] > 99UL ? 99UL : v[1]) :     /* 1.1: minor 1; below 1.0: R0.9.x -> 0.9x */
+                                     ((v[1] * 10UL + v[2] > 99UL) ? 99UL : v[1] * 10UL + v[2]));   /* R0.9.10.0: stays 0.99 until 1.0 */
     gDriverStruct.Date.Year = (USHORT)year;
     gDriverStruct.Date.Month = (UCHAR)(m + 1UL);
     gDriverStruct.Date.Day = (UCHAR)day;
@@ -12615,14 +12343,10 @@ static void StrategyInit(REQPACKET *prp)
      * DriverName = MT7922$ (NAPS writes the DEVICE= line without parameters).
      * /NONDIS switches the automatic mode off. */
     gNdisAuto = (!gNdisEnabled && !HasDriverOption(flatArgs, "/NONDIS")) ? 1 : 0;
-    gXwlanEnabled = HasDriverOption(flatArgs, "/XWLAN");
     /* R0.9.12.0: own receive path. GDT selectors can only be allocated at INIT. */
     gEigenLevel = EigenParse(flatArgs);
     if (gEigenLevel >= 2UL)
         gEigenSelAlloc = (Dev32Help_AllocGDTSelector(gEigenSel, MT7922_EIGEN_SELS) == 0UL) ? 1UL : 0UL;
-    mtxw_init(&gXw);
-    /* R0.9.9.4: the device keeps its own name MT7922$ also with /XWLAN
-       (R0.9.5.0-R0.9.9.3 renamed it to the GenMAC name WRND32$). */
     DriverIdentityInit();
     /* Initialize the staged network/control framework only. This does not
      * enable data DMA, IRQs, NDIS callbacks or WLAN association. */
@@ -12773,6 +12497,8 @@ void Mt7922HostTestEigenFlush(void)
 }
 void Mt7922HostTestEigenInfoReset(void) { gEigenInfoMode = 0UL; }
 ULONG Mt7922HostTestEigenInfoRaw(void) { return gEigenInfoRaw; }
+void Mt7922HostTestIrqService(void) { DmaLinkIrqService(); }   /* 1.2 GA */
+void Mt7922HostTestSetTscPer(ULONG v) { gTscPerTenthMs = v; gPingSpinLast = 0UL; }
 void Mt7922HostTestLinkService(void) { if (LinkTryLock()) { DmaReoTimeout(); DmaBaService(); LinkUnlock(); } }
 void Mt7922HostTestTicks(ULONG add) { gSta.svcTicks += add; }
 /* 1.0 Test 3: receive stall watchdog - secs seconds with TX ACKs moving and
@@ -12791,6 +12517,23 @@ void Mt7922HostTestRxStall(ULONG secs, int apMoves, ULONG mode, ULONG out[4])
     out[0] = gRxStallEvents; out[1] = gRxStallRescued; out[2] = gRxDead; out[3] = gRxStallSecs;
     gSta.active = act; gSta.persistent = per; gDmaRuntime.running = run; gDmaRuntime.firmware_asserted = asr;
     gIrqMode = md;
+}
+ULONG Mt7922HostTestRecoverReq(void);
+ULONG Mt7922HostTestRecoverReq(void)
+{
+    ULONG r = gRxRecoverReq;
+    gRxRecoverReq = 0UL;
+    return r;
+}
+/* 1.0 Test 7: recovery of the receive DMA (stage 2 RX off/on, stage 3 whole DMA in Linux order) */
+void Mt7922HostTestRxRecover(ULONG stage, ULONG out[6]);
+void Mt7922HostTestRxRecover(ULONG stage, ULONG out[6])
+{
+    DmaRxRecover(stage);
+    out[0] = gRecR2; out[1] = gRecR3; out[2] = gRecFail;
+    out[3] = DmaMmioRead32(gDmaRuntime.bar0_linear, MT7922_WFDMA0_GLO_CFG);
+    out[4] = DmaMmioRead32(gDmaRuntime.bar0_linear, MT7922_RX_DATA0_RING_BASE + MT7922_RING_REG_DESC_BASE);
+    out[5] = gDmaRuntime.layout.ring[5].bus_address;
 }
 /* R0.9.9.8: occupy / give back packet slots (frames in flight in TCP/IP, a send) */
 static ULONG gHostGrab[MT7922_LINK_POOL_SLOTS];

@@ -1,0 +1,151 @@
+CC ?= gcc
+CFLAGS ?= -std=c89 -Wall -Wextra -Werror -Iinclude -Ihost_stubs
+
+FW_TESTS = $(if $(wildcard firmware/mediatek/WIFI_RAM_CODE_MT7922_1.bin),test_fw,)
+
+all: test_init test_bar test_ioctl test_core test_match test_regs test_driver_probe $(FW_TESTS) test_connac test_wpa test_ip test_dma test_mt76_queue test_regmap test_rx_parse test_netstack test_sae test_lanif utility_syntax fwchk_syntax fwload_syntax
+
+test_init: tests/test_init.c src/mt7922_init.c include/mt7922_init.h
+	$(CC) $(CFLAGS) -o $@ tests/test_init.c src/mt7922_init.c
+
+test_bar: tests/test_bar.c src/mt7922_bar.c include/mt7922_bar.h include/mt7922_ioctl.h
+	$(CC) $(CFLAGS) -o $@ tests/test_bar.c src/mt7922_bar.c
+
+test_ioctl: tests/test_ioctl.c include/mt7922_ioctl.h
+	$(CC) $(CFLAGS) -o $@ tests/test_ioctl.c
+
+test_core: tests/test_core.c src/mt7922_core.c src/mt7922_match.c
+	$(CC) $(CFLAGS) -o $@ tests/test_core.c src/mt7922_core.c src/mt7922_match.c
+
+test_match: tests/test_match.c src/mt7922_match.c
+	$(CC) $(CFLAGS) -o $@ tests/test_match.c src/mt7922_match.c
+
+test_regs: tests/test_regs.c
+	$(CC) $(CFLAGS) -o $@ tests/test_regs.c
+
+test_driver_probe: tests/test_driver_probe_host.c os2/MT7922.c src/mt7922_regmap.c src/mt7922_bar.c src/mt7922_dma.c src/mt7922_mt76_queue.c src/mt7922_connac.c src/mt7922_rx_parse.c src/mt7922_wpa.c $(NET_OBJS) host_stubs/Dev32lib.h host_stubs/Dev32rmbase.h host_stubs/pci_regs.h $(NET_OBJS) include/mt7922_network.h include/mt7922_mt76_queue.h include/mt7922_regs_R005_reference.h include/mt7922_ioctl.h include/mt7922_regmap.h include/mt7922_rx_parse.h
+	$(CC) $(CFLAGS) -DMT7922_HOST_TEST -o $@ tests/test_driver_probe_host.c os2/MT7922.c src/mt7922_regmap.c src/mt7922_bar.c src/mt7922_dma.c src/mt7922_mt76_queue.c src/mt7922_connac.c src/mt7922_rx_parse.c src/mt7922_wpa.c $(NET_OBJS)
+
+test_fw: tests/test_fw.c src/mt7922_fw.c include/mt7922_fw.h firmware/mediatek/WIFI_MT7922_patch_mcu_1_1_hdr.bin firmware/mediatek/WIFI_RAM_CODE_MT7922_1.bin
+	$(CC) $(CFLAGS) -o $@ tests/test_fw.c src/mt7922_fw.c
+
+
+test_ip: tests/test_ip.c src/mt7922_ip.c include/mt7922_ip.h
+	$(CC) $(CFLAGS) -o $@ tests/test_ip.c src/mt7922_ip.c
+
+test_sae: tests/test_sae.c src/mt7922_sae.c src/mt7922_wpa.c include/mt7922_sae.h include/mt7922_wpa.h
+	$(CC) $(CFLAGS) -o $@ tests/test_sae.c src/mt7922_sae.c src/mt7922_wpa.c
+
+test_wpa: tests/test_wpa.c tests/wpa_vectors.h src/mt7922_wpa.c include/mt7922_wpa.h
+	$(CC) $(CFLAGS) -o $@ tests/test_wpa.c src/mt7922_wpa.c
+
+test_connac: tests/test_connac.c src/mt7922_connac.c src/mt7922_fw.c include/mt7922_connac.h include/mt7922_fw.h
+	$(CC) $(CFLAGS) -o $@ tests/test_connac.c src/mt7922_connac.c src/mt7922_fw.c
+
+test_dma: tests/test_dma.c src/mt7922_dma.c include/mt7922_dma.h include/mt7922_fw.h
+	$(CC) $(CFLAGS) -o $@ tests/test_dma.c src/mt7922_dma.c
+
+test_mt76_queue: tests/test_mt76_queue.c src/mt7922_mt76_queue.c include/mt7922_mt76_queue.h include/mt7922_fw.h
+	$(CC) $(CFLAGS) -o $@ tests/test_mt76_queue.c src/mt7922_mt76_queue.c
+
+test_regmap: tests/test_regmap.c src/mt7922_regmap.c include/mt7922_regmap.h
+	$(CC) $(CFLAGS) -o $@ tests/test_regmap.c src/mt7922_regmap.c
+
+test_rx_parse: tests/test_rx_parse.c src/mt7922_rx_parse.c include/mt7922_rx_parse.h include/mt7922_fw.h
+	$(CC) $(CFLAGS) -o $@ tests/test_rx_parse.c src/mt7922_rx_parse.c
+
+NET_OBJS=src/mt7922_net.c src/mt7922_packet.c src/mt7922_ndis.c src/mt7922_worker.c src/mt7922_wlan_ctrl.c src/mt7922_bridge.c src/mt7922_power.c src/mt7922_recovery.c src/mt7922_regulatory.c src/mt7922_station.c src/mt7922_agg.c src/mt7922_dataq.c src/mt7922_stats.c src/mt7922_network.c
+
+test_netstack: tests/test_netstack.c $(NET_OBJS) include/mt7922_net.h include/mt7922_packet.h include/mt7922_ndis.h include/mt7922_worker.h include/mt7922_wlan_ctrl.h include/mt7922_bridge.h include/mt7922_power.h include/mt7922_recovery.h include/mt7922_regulatory.h include/mt7922_station.h include/mt7922_agg.h include/mt7922_dataq.h include/mt7922_stats.h include/mt7922_network.h
+	$(CC) $(CFLAGS) -o $@ tests/test_netstack.c $(NET_OBJS)
+
+
+test_lanif: tests/test_lanif.c include/mt7922_lanif.h
+	$(CC) $(CFLAGS) -o $@ tests/test_lanif.c
+
+test_memset: tests/test_memset.c src/mt7922_mem.c
+	$(CC) -std=c89 -Wall -Wextra -Werror -fno-builtin -o $@ tests/test_memset.c src/mt7922_mem.c
+
+utility_syntax: tools/MT7922TEST.C include/mt7922_ioctl.h include/mt7922_regs_R005_reference.h host_stubs/os2.h
+	$(CC) -x c -std=c89 -Wall -Wextra -Werror -Iinclude -Ihost_stubs -fsyntax-only tools/MT7922TEST.C
+
+fwload_syntax: tools/MT7922FWLOAD.C src/mt7922_ip.c include/mt7922_ip.h src/mt7922_fw.c src/mt7922_connac.c src/mt7922_rx_parse.c include/mt7922_rx_parse.h include/mt7922_connac.h include/mt7922_fw.h include/mt7922_ioctl.h include/mt7922_regs_R005_reference.h host_stubs/os2.h
+	$(CC) -x c -std=c89 -Wall -Wextra -Werror -Iinclude -Ihost_stubs -fsyntax-only tools/MT7922FWLOAD.C src/mt7922_fw.c src/mt7922_connac.c src/mt7922_rx_parse.c src/mt7922_wpa.c src/mt7922_ip.c src/mt7922_sae.c
+
+fwchk_syntax: include/mt7922_lanif.h tools/MT7922AUTO.C tools/MT7922FWCHK.C src/mt7922_fw.c include/mt7922_fw.h
+	$(CC) -x c -std=c89 -Wall -Wextra -Werror -Iinclude -fsyntax-only tools/MT7922FWCHK.C src/mt7922_fw.c
+	$(CC) -x c -std=c89 -Wall -Wextra -Werror -Iinclude -Ihost_stubs -fsyntax-only tools/MT7922AUTO.C
+
+log_static:
+	python3 tests/check_r030_static.py
+
+# Historical/static regression inventory (executed by tests/run_static_checks.py):
+# python3 tests/check_r040_static.py
+# python3 tests/check_r052_pci_command.py
+# python3 tests/check_r053_hardware_diag.py
+# python3 tests/check_r054_pcie_lpctl.py
+# python3 tests/check_r055_linux_port.py
+# python3 tests/check_r056_q17_diagnostics.py
+# python3 tests/check_r060_port_lifecycle.py
+# python3 tests/check_r061_mt792x_prefetch_policy.py
+# python3 tests/check_r062_ring_order.py
+# python3 tests/check_r063_wfdma_disable_order.py
+# python3 tests/check_r065_ownership_poll.py
+# python3 tests/check_r066_rx_cache_wait.py
+# python3 tests/check_r073_nic_capability.py
+# python3 tests/check_r076_mcu_selector.py
+# python3 tests/check_r077_capability_diagnostics.py
+# python3 tests/check_r078_mcu_wa_rx.py
+# python3 tests/check_r081_efuse.py
+# python3 tests/check_r082_mac_init.py
+# python3 tests/check_r084_mac_sequence.py
+# python3 tests/check_r085_linux_register_map.py
+# python3 tests/check_r087_linux_mac_followup.py
+# python3 tests/check_r088_rx_probe.py
+# python3 tests/check_r0893_monitor_linux.py
+# python3 tests/check_r0894_wlan_scan.py
+# python3 tests/check_r0895_build_cmd.py
+# python3 tests/check_r0896_monitor_session.py
+# python3 tests/check_r0897_dualband_wpa3.py
+# python3 tests/check_r0898_channel_scan.py
+# python3 tests/check_r0899_linux_dma_scan.py
+# python3 tests/check_r0810_timed_forensics.py
+# python3 tests/check_r08910_linux_set_rx_path.py
+# python3 tests/check_r08911_linux_sniffer_context.py
+# python3 tests/check_r08912_linux_channel_dma_followup.py
+# python3 tests/check_r08913_linux_full_path.py
+# python3 tests/check_r08915_firmware_scan.py
+# python3 tests/check_r0900_network_stack.py
+# python3 tests/check_r076_boot_banner.py
+# python3 tests/check_r030_static.py
+# python3 tests/check_r031_diagnostics.py
+# python3 tests/check_r032_dmashdl_fixed_map.py
+# python3 tests/check_r027_logging_runtime.py
+check: all test_memset
+	python3 tests/run_static_checks.py
+	python3 tests/check_r0900_network_stack.py
+	python3 tests/check_r091_hotfix_integration.py
+	./test_memset
+	./test_wpa
+	./test_sae
+	./test_lanif
+	./test_ip
+	./test_init
+	./test_bar
+	./test_ioctl
+	./test_core
+	./test_match
+	./test_regs
+	./test_driver_probe
+	$(if $(FW_TESTS),./test_fw,@echo "SKIPPED test_fw (Firmware nicht im Baum, siehe firmware/README_DE.txt)")
+	./test_connac
+	./test_dma
+	./test_mt76_queue
+	./test_regmap
+	./test_rx_parse
+	./test_netstack
+
+clean:
+	rm -f test_wpa test_ip test_memset test_init test_bar test_ioctl test_core test_match test_regs test_driver_probe test_fw test_connac test_dma test_mt76_queue test_regmap test_rx_parse test_netstack test_sae test_lanif
+
+.PHONY: all check clean

@@ -1,6 +1,6 @@
 [MT7922_nif]
 Type = NDIS
-Title = "MediaTek MT7922 PCIe WLAN (1.0 Test 3)"
+Title = "MediaTek MT7922 PCIe WLAN (1.2 GA)"
 Version = 0.9.4.1
 DriverName = MT7922$
 Xports = NETBEUI, LANDD
@@ -16,4 +16,4 @@ type = hexstring
 strlength = 12
 optional = yes
 editable = yes
-help = "Chip-MAC des MT7922 (Beispiel: 001122334455), angezeigt von MT7922FWLOAD /LINKUP."
+help = "Chip-MAC des MT7922 (Beispielwert AABBCCDDEEFF), angezeigt von MT7922FWLOAD /LINKUP."

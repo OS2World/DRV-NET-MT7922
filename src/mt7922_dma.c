@@ -1,4 +1,3 @@
-/* SPDX-License-Identifier: BSD-2-Clause */
 /* (c) Sigurd Fastenrath - 2026 */
 #include "mt7922_dma.h"
 #include "mt7922_regs_R005_reference.h"

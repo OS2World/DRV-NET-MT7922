@@ -1,4 +1,3 @@
-/* SPDX-License-Identifier: BSD-2-Clause */
 /* (c) Sigurd Fastenrath - 2026 */
 #include "mt7922_power.h"
 int mtpm_transition(MTNET_U32 *s,MTNET_U32 e)

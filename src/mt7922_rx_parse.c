@@ -1,4 +1,3 @@
-/* SPDX-License-Identifier: BSD-2-Clause */
 /* (c) Sigurd Fastenrath - 2026 */
 /* RXD and 802.11 Beacon/Probe-Response parser.
  * RXD group ordering/lengths follow Linux mt76 mt7921/mac.c; frame metadata

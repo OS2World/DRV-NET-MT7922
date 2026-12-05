@@ -1,4 +1,3 @@
-/* SPDX-License-Identifier: BSD-2-Clause */
 /*
  * MT7922 OS/2 - WPA3-Personal SAE (Simultaneous Authentication of Equals).
  * (c) Sigurd Fastenrath - 2026

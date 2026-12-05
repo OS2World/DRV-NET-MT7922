@@ -1,5 +1,4 @@
 @ECHO OFF
-REM SPDX-License-Identifier: BSD-2-Clause
 REM WLAN.CMD - MT7922 ohne XWLAN ins Netz (c) Sigurd Fastenrath - 2026
 REM Aufruf im OS2-Ordner des Builds:  WLAN <SSID|*> [2|5|0] [SCHNELL]   Trennen: WLAN AUS
 REM  *        = staerkstes Netz aus MT7922WPA.CFG (R0.9.6.0)

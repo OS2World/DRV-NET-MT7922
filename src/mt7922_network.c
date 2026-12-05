@@ -1,4 +1,3 @@
-/* SPDX-License-Identifier: BSD-2-Clause */
 /* (c) Sigurd Fastenrath - 2026 */
 #include <string.h>
 #include "mt7922_network.h"
@@ -11,7 +10,7 @@ int mt7922_network_init(MT7922_NETWORK_CONTEXT *c,MTPKT_SLOT *slots,
     mtwork_init(&c->worker);
     mtpkt_pool_init(&c->packet_pool,slots,count);
     mtndis_init(&c->ndis,&c->packet_pool);
-    mtgen_init(&c->genmac,ifnum);
+    (void)ifnum;
     mtsta_init(&c->stations);
     mtba_init(&c->reorder,0UL,MTBA_WINDOW);
     mtdata_init(&c->data_queues,4UL);
@@ -29,9 +28,6 @@ int mt7922_network_init(MT7922_NETWORK_CONTEXT *c,MTPKT_SLOT *slots,
     c->api.ndis_rx_release=mtndis_rx_release;
     c->api.worker_post=mtwork_post;
     c->api.worker_take=mtwork_take;
-    c->api.genmac_ioctl=mtgen_ioctl;
-    c->api.genmac_get=mtgen_get;
-    c->api.genmac_set=mtgen_set;
     c->api.station_add=mtsta_add;
     c->api.station_transition=mtsta_transition;
     c->api.station_remove=mtsta_remove;

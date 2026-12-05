@@ -1,4 +1,3 @@
-/* SPDX-License-Identifier: BSD-2-Clause */
 /* (c) Sigurd Fastenrath - 2026 */
 #include "mt7922_recovery.h"
 /* result: 0=step succeeded, 1=step failed, 2=start request */

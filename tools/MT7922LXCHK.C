@@ -1,4 +1,3 @@
-/* SPDX-License-Identifier: BSD-2-Clause */
 /* (c) Sigurd Fastenrath - 2026 */
 /* MT7922LXCHK - R0.9.3.1 build guard for MT7922.SYS.
  *
