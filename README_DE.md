@@ -2,7 +2,7 @@
 
 (c) 2026 Sigurd Fastenrath – Lizenz: BSD-2-Clause (`LICENSE`)
 
-Quelltext eines nativen 32-Bit-Treibers für den MediaTek MT7922 (PCI 14C3:0616; entwickelt und getestet auf ASUS ROG Zephyrus G14 2024, ArcaOS 5.1.1) mit NDIS-Anbindung an OS/2 TCP/IP, WPA2 und WPA3 (SAE/H2E).
+Quelltext eines nativen 32-Bit-Treibers für den MediaTek MT7922 (PCI 14C3:0616; entwickelt und getestet auf ASUS ROG Zephyrus G14 2024, ArcaOS 5.1.1). Der Treiber akzeptiert auch die MT7922-IDs 14C3:7922 und 0B48:7922 mit beliebigem Subsystem (OEM-Karten, AMD RZ616, M.2-Module, PCIe-x1-Steckkarten); diese sind ungetestet und werden auf eigenes Risiko benutzt. Die Tabelle steht in `include/mt7922_ids.h` mit NDIS-Anbindung an OS/2 TCP/IP, WPA2 und WPA3 (SAE/H2E).
 
 ## Inhalt
 

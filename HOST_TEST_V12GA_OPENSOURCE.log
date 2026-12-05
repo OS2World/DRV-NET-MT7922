@@ -773,6 +773,15 @@ PASS: wrong subsystem rejected by exact match
 PASS: other vendor rejected
 PASS: other device rejected
 PASS: MT7922 matched regardless of subsystem
+PASS: 14C3:7922 accepted (pci-ids)
+PASS: 0B48:7922 accepted (ITTIM, Linux)
+PASS: MT7921 14C3:7961 rejected
+PASS: MT7921K/RZ608 14C3:0608 rejected
+PASS: MT7925 14C3:7925 rejected
+PASS: 0B48:0616 rejected (not in table)
+PASS: reference board is reference
+PASS: AMD RZ616-like (other subsystem) is not reference
+PASS: 14C3:7922 is not reference
 ./test_regs
 PASS: WFDMA0 global config BAR offset is 0xD4208
 PASS: WFDMA0 host interrupt status BAR offset is 0xD4200

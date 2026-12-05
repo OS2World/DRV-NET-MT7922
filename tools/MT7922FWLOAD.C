@@ -4563,6 +4563,7 @@ int main(int argc, char **argv)
 
     printf("MT7922 Firmware Loader 1.2 GA - Scan, WPA2/WPA3-Verbindung, verschluesselter Datenpfad\n");
     printf("Target: MediaTek 14C3:0616 / ASUS subsystem 105B:E0DF\n");
+    printf("Hardware-IDs des MT7922 (Treiber): 14C3:0616, 14C3:7922, 0B48:7922. Getestet nur 14C3:0616 / 105B:E0DF; jede andere ID auf eigenes Risiko.\n");
     printf("Transport: MCU-WM TX q17, FW_SCATTER TX q16, RX-event q0 pre-FW / MCU-WA RX ring4 post-FW\n");
     printf("Order: PCIe LPCTL / ASIC / WFSYS reset / DMA rings / TOP driver-own / L0s disable / MCU\n\n");
     printf("Hinweis: DMA nutzt die physischen Adressen von D32AllocMem; die AMD-IOMMU wird vorher geprueft.\n\n");

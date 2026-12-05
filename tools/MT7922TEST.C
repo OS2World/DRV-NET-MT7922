@@ -66,7 +66,7 @@ static const char *StatusText(ULONG status)
         case MT7922_IOCTL_STATUS_NOT_64BIT_MEMORY: return "BAR0 is not a 64-bit memory BAR";
         case MT7922_IOCTL_STATUS_BAD_BAR_MASK: return "invalid BAR mask/size";
         case MT7922_IOCTL_STATUS_RESTORE_FAIL: return "BAR restore could not be verified";
-        case MT7922_IOCTL_STATUS_ID_MISMATCH: return "PCI or ASUS subsystem ID mismatch";
+        case MT7922_IOCTL_STATUS_ID_MISMATCH: return "PCI ID is not an MT7922 ID (or chip ID mismatch on a board other than the G14)";
         case MT7922_IOCTL_STATUS_BAD_HEADER_TYPE: return "unsupported PCI header type";
         case MT7922_IOCTL_STATUS_BAD_IRQ_ROUTE: return "no usable legacy PCI IRQ line/pin";
         case MT7922_IOCTL_STATUS_BAD_BAR0: return "BAR0 base/alignment/range invalid";

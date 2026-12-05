@@ -123,6 +123,39 @@ ULONG MtTscLo(void);
 #pragma aux MtTscLo = 0x0F 0x31 value [eax] modify exact [eax edx] nomemory;
 #endif
 
+/* 1.2 GA: all PCI IDs of the MT7922 chip (see mt7922_ids.h). Only the G14 board is tested; any other
+ * accepted board sets gMt7922Foreign (warning in the boot banner, stricter chip-ID check in the DMA init). */
+static const MT7922_PCI_ID_ENTRY gMt7922Ids[MT7922_PCI_ID_COUNT] = MT7922_PCI_ID_TABLE_INIT;
+static int gMt7922Foreign = 0;
+
+static USHORT FindMt7922Device(void)
+{
+    int i;
+    for (i = 0; i < MT7922_PCI_ID_COUNT; ++i) {
+        USHORT b = PciFindDevice(gMt7922Ids[i].vendor, gMt7922Ids[i].device, 0);
+        if (b != 0xFFFF) return b;
+    }
+    return 0xFFFF;
+}
+
+static int Mt7922IdKnown(ULONG vendorDevice)
+{
+    int i;
+    for (i = 0; i < MT7922_PCI_ID_COUNT; ++i)
+        if ((vendorDevice & 0xFFFFUL) == (ULONG)gMt7922Ids[i].vendor &&
+            ((vendorDevice >> 16) & 0xFFFFUL) == (ULONG)gMt7922Ids[i].device) return 1;
+    return 0;
+}
+
+/* remembers whether the board is the tested G14 (14C3:0616, 105B:E0DF) */
+static void Mt7922NoteBoard(ULONG vendorDevice, ULONG subsystem)
+{
+    gMt7922Foreign = !((vendorDevice & 0xFFFFUL) == MT7922_VENDOR_ID &&
+                       ((vendorDevice >> 16) & 0xFFFFUL) == MT7922_DEVICE_ID &&
+                       (subsystem & 0xFFFFUL) == MT7922_SUBVENDOR_ID &&
+                       ((subsystem >> 16) & 0xFFFFUL) == MT7922_SUBDEVICE_ID);
+}
+
 #define MT7922_BAR0_MEASURED_SIZE MT7922_DIRECT_MMIO_SIZE
 #define MT7922_BAR0_ADDRESS_MASK  0xFFFFFFF0UL
 #define MT7922_WFDMA0_GLO_CFG_SIZE 4UL
@@ -523,7 +556,7 @@ static ULONG ReadPciDiagnostics(MT7922_PCI_DIAG_PACKET *p)
     UCHAR irqPin;
 
     p->ulStage = MT7922_PCI_STAGE_FIND_DEVICE;
-    bdf = PciFindDevice(MT7922_VENDOR_ID, MT7922_DEVICE_ID, 0);
+    bdf = FindMt7922Device();
     if (bdf == 0xFFFF)
         return MT7922_IOCTL_STATUS_NO_DEVICE;
     p->ulBdf = (ULONG)bdf;
@@ -531,16 +564,13 @@ static ULONG ReadPciDiagnostics(MT7922_PCI_DIAG_PACKET *p)
     p->ulStage = MT7922_PCI_STAGE_VENDOR_DEVICE;
     if (PciReadConfig(bdf, PCI_VENDOR_ID, 4, &vendorDevice) != 0)
         return MT7922_IOCTL_STATUS_PCI_READ_FAIL;
-    if ((vendorDevice & 0xFFFFUL) != MT7922_VENDOR_ID ||
-        ((vendorDevice >> 16) & 0xFFFFUL) != MT7922_DEVICE_ID)
+    if (!Mt7922IdKnown(vendorDevice))
         return MT7922_IOCTL_STATUS_ID_MISMATCH;
 
     p->ulStage = MT7922_PCI_STAGE_SUBSYSTEM;
     if (PciReadConfig(bdf, PCI_SUBSYSTEM_VENDOR_ID, 4, &subsystem) != 0)
         return MT7922_IOCTL_STATUS_PCI_READ_FAIL;
-    if ((subsystem & 0xFFFFUL) != MT7922_SUBVENDOR_ID ||
-        ((subsystem >> 16) & 0xFFFFUL) != MT7922_SUBDEVICE_ID)
-        return MT7922_IOCTL_STATUS_ID_MISMATCH;
+    Mt7922NoteBoard(vendorDevice, subsystem);       /* 1.2 GA: any subsystem is accepted */
 
     p->ulStage = MT7922_PCI_STAGE_REVISION;
     if (PciReadConfig(bdf, PCI_REVISION_ID, 1, &revision) != 0)
@@ -624,7 +654,7 @@ static ULONG ProbeBar0Size(MT7922_PCI_DIAG_PACKET *p)
     p->ulBar0SizeHigh = 0;
 
     p->ulStage = MT7922_PCI_STAGE_FIND_DEVICE;
-    bdf = PciFindDevice(MT7922_VENDOR_ID, MT7922_DEVICE_ID, 0);
+    bdf = FindMt7922Device();
     if (bdf == 0xFFFF)
         return MT7922_IOCTL_STATUS_NO_DEVICE;
     p->ulBdf = (ULONG)bdf;
@@ -633,17 +663,14 @@ static ULONG ProbeBar0Size(MT7922_PCI_DIAG_PACKET *p)
     if (PciReadConfig(bdf, PCI_VENDOR_ID, 4, &vendorDevice) != 0)
         return MT7922_IOCTL_STATUS_PCI_READ_FAIL;
     p->ulVendorDevice = vendorDevice;
-    if ((vendorDevice & 0xFFFFUL) != MT7922_VENDOR_ID ||
-        ((vendorDevice >> 16) & 0xFFFFUL) != MT7922_DEVICE_ID)
+    if (!Mt7922IdKnown(vendorDevice))
         return MT7922_IOCTL_STATUS_ID_MISMATCH;
 
     p->ulStage = MT7922_PCI_STAGE_SUBSYSTEM;
     if (PciReadConfig(bdf, PCI_SUBSYSTEM_VENDOR_ID, 4, &subsystem) != 0)
         return MT7922_IOCTL_STATUS_PCI_READ_FAIL;
     p->ulSubsystem = subsystem;
-    if ((subsystem & 0xFFFFUL) != MT7922_SUBVENDOR_ID ||
-        ((subsystem >> 16) & 0xFFFFUL) != MT7922_SUBDEVICE_ID)
-        return MT7922_IOCTL_STATUS_ID_MISMATCH;
+    Mt7922NoteBoard(vendorDevice, subsystem);       /* 1.2 GA: any subsystem is accepted */
 
     p->ulStage = MT7922_PCI_STAGE_HEADER_TYPE;
     if (PciReadConfig(bdf, PCI_HEADER_TYPE, 1, &headerType) != 0)
@@ -7720,7 +7747,7 @@ static int NdisHex(char c)
     return -1;
 }
 
-/* NETADDRESS = "AABBCCDDEEFF" (12 hex digits; quotes, ':' and '-' ignored) */
+/* NETADDRESS = "E86538707A6F" (12 hex digits; quotes, ':' and '-' ignored) */
 static int NdisParseMac(const char *s, UCHAR mac[6])
 {
     ULONG n = 0UL;
@@ -11105,7 +11132,7 @@ static ULONG DmaStopHardware(MT7922_PCI_DIAG_PACKET *p)
      * set, or the next scan/connect fails with status 9 until a reboot (G14: after
      * "Trennen"). Works also when the runtime record is already empty. */
     {
-        USHORT bdfNow = PciFindDevice(MT7922_VENDOR_ID, MT7922_DEVICE_ID, 0);
+        USHORT bdfNow = FindMt7922Device();
         USHORT cmdNow = 0;
         if (bdfNow != 0xFFFF && PciReadConfig(bdfNow, PCI_COMMAND, 2, &cmdNow) == 0 &&
             (cmdNow & (PCI_COMMAND_IO | PCI_COMMAND_MEMORY | PCI_COMMAND_MASTER)) != 0) {
@@ -11288,6 +11315,13 @@ static ULONG DmaInitializeHardware(MT7922_PCI_DIAG_PACKET *p)
             hwChipId = MT7922_HW_CHIPID_MT7920;
             p->ulHwChipId = hwChipId;
         }
+    }
+
+    /* 1.2 GA: a board other than the tested G14 must really report the MT7922 chip ID (Linux: 0x7922);
+     * otherwise stop before the WFSYS reset and the firmware load (wrong chip = wrong firmware). */
+    if (gMt7922Foreign && hwChipId != MT7922_HW_CHIPID_MT7922) {
+        status = MT7922_IOCTL_STATUS_ID_MISMATCH;
+        goto fail;
     }
 
     DmaSetDiagnosticStage(p, MT7922_DMA_STAGE_ASIC_ID_READ,
@@ -12245,8 +12279,7 @@ static ULONG RegisterHardwareManagerEntry(void)
 
     if (gRmPersistentCreated)
         return MT7922_IOCTL_STATUS_OK;
-    bdf = PciFindDevice((USHORT)MT7922_VENDOR_ID,
-                        (USHORT)MT7922_DEVICE_ID, 0);
+    bdf = FindMt7922Device();
     if (bdf == 0xFFFFU)
         return MT7922_IOCTL_STATUS_NO_DEVICE;
     if (PciReadConfig(bdf, PCI_VENDOR_ID, 4, &vendorDevice) != 0 ||
@@ -12256,11 +12289,9 @@ static ULONG RegisterHardwareManagerEntry(void)
         PciReadConfig(bdf, PCI_INTERRUPT_LINE, 1, &irq) != 0 ||
         PciReadConfig(bdf, PCI_INTERRUPT_PIN, 1, &pin) != 0)
         return MT7922_IOCTL_STATUS_PCI_READ_FAIL;
-    if ((vendorDevice & 0xFFFFUL) != MT7922_VENDOR_ID ||
-        ((vendorDevice >> 16) & 0xFFFFUL) != MT7922_DEVICE_ID ||
-        (subsystem & 0xFFFFUL) != MT7922_SUBVENDOR_ID ||
-        ((subsystem >> 16) & 0xFFFFUL) != MT7922_SUBDEVICE_ID)
+    if (!Mt7922IdKnown(vendorDevice))
         return MT7922_IOCTL_STATUS_ID_MISMATCH;
+    Mt7922NoteBoard(vendorDevice, subsystem);
     return EnsurePersistentRmEntry(bdf, bar0Raw, bar0High, irq, pin, 0);
 }
 
@@ -12282,17 +12313,18 @@ static void ReportVerboseHardware(void)
             MT7922_DRIVER_BUILD_DATE);
     iprintf("  Geraetename: %s\r\n", cDevName);
 
-    bdf = PciFindDevice((USHORT)MT7922_VENDOR_ID,
-                        (USHORT)MT7922_DEVICE_ID, 0);
+    bdf = FindMt7922Device();
     if (bdf == 0xFFFF) {
-        iprintf("  Hardware: MediaTek MT7922 nicht gefunden (PCI-ID %04lx:%04lx).\r\n",
-                (ULONG)MT7922_VENDOR_ID, (ULONG)MT7922_DEVICE_ID);
+        iprintf("  Hardware: MediaTek MT7922 nicht gefunden (PCI-IDs %04lx:%04lx, %04lx:%04lx, %04lx:%04lx).\r\n",
+                (ULONG)gMt7922Ids[0].vendor, (ULONG)gMt7922Ids[0].device,
+                (ULONG)gMt7922Ids[1].vendor, (ULONG)gMt7922Ids[1].device,
+                (ULONG)gMt7922Ids[2].vendor, (ULONG)gMt7922Ids[2].device);
         return;
     }
 
     if (PciReadConfig(bdf, PCI_VENDOR_ID, 4, &vendorDevice) != 0) {
         iprintf("  Hardware: PCI-Geraet gefunden; Konfigurationsdaten nicht lesbar.\r\n");
-        iprintf("  Erwartete Hardware-ID: %04lx:%04lx\r\n",
+        iprintf("  Erwartete Hardware-ID: %04lx:%04lx (oder weitere MT7922-IDs)\r\n",
                 (ULONG)MT7922_VENDOR_ID, (ULONG)MT7922_DEVICE_ID);
         return;
     }
@@ -12317,6 +12349,9 @@ static void ReportVerboseHardware(void)
         else
             iprintf(" (abweichendes Subsystem)");
         iprintf("\r\n");
+        Mt7922NoteBoard(vendorDevice, subsystem);
+        if (gMt7922Foreign)             /* 1.2 GA: not the tested board */
+            iprintf("  ACHTUNG: abweichende Hardware-ID - mit dieser Karte NICHT getestet, Nutzung auf eigenes Risiko.\r\n");
     } else {
         iprintf("  Subsystem-ID: nicht lesbar\r\n");
     }

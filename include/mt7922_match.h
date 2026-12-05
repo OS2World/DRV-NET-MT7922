@@ -6,5 +6,7 @@
 int mt7922_match_exact(unsigned short vendor, unsigned short device,
                        unsigned short subvendor, unsigned short subdevice);
 int mt7922_match_chip(unsigned short vendor, unsigned short device);
+int mt7922_is_reference(unsigned short vendor, unsigned short device,
+                        unsigned short subvendor, unsigned short subdevice);
 
 #endif /* MT7922_MATCH_H */
